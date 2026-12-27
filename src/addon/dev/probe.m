@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 __attribute__((constructor)) static void arclook_probe(void) {
+    if (getenv("ARCLOOK_SELFTEST")) return;
     const char *path = getenv("ARCLOOK_PROBE_LOG");
     if (!path) return;
     FILE *f = fopen(path, "a");

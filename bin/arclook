@@ -1,0 +1,297 @@
+#!/bin/zsh
+# arclook: patch Dia with the ArcLook add-on, strictly, and put it back.
+#
+#   arclook apply      build a patched Dia from the genuine one and install it
+#   arclook restore    put the genuine Dia back (add --purge to remove everything)
+#   arclook status     what is installed, and whether it checks out
+#   arclook list       tweaks and whether each is on
+#   arclook on|off <tweak>...
+#   arclook pause | resume    all tweaks off, keeping switches | back on, leave safe mode
+#
+# See docs/DESIGN.md for why each step exists.
+emulate -L zsh
+set -euo pipefail
+setopt extended_glob
+
+ROOT=${0:A:h:h}
+: ${ARCLOOK_APP:=/Applications/Dia.app}
+: ${ARCLOOK_HOME:=$HOME/Library/Application Support/ArcLook}
+: ${ARCLOOK_DOMAIN:=dev.arclook}
+PRISTINE_DIR=$ARCLOOK_HOME/pristine.noindex
+PRISTINE=$PRISTINE_DIR/Dia.app
+STAGE=$ARCLOOK_HOME/stage.noindex
+TOOLS=$ARCLOOK_HOME/tools
+LOCK=$ARCLOOK_HOME/lock
+
+BUNDLE_ID=company.thebrowser.dia
+TEAM_ID=S6N382Y83G
+# The genuine app: Apple-issued Developer ID chain, this bundle id, this team.
+VENDOR_REQ="=anchor apple generic and identifier \"$BUNDLE_ID\" and certificate leaf[subject.OU] = \"$TEAM_ID\""
+ADDON_REL=Contents/Frameworks/ArcLook.dylib
+ADDON_LOAD_PATH=@executable_path/../Frameworks/ArcLook.dylib
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+die() { print -u2 -- "arclook: $*"; exit 1; }
+say() { print -- "$*"; }
+
+[[ $EUID -ne 0 ]] || die "do not run as root or with sudo; everything here is per-user"
+[[ $(uname -m) == arm64 ]] || die "Apple Silicon only"
+
+# --- state checks -----------------------------------------------------------
+
+is_genuine() { # <app>: signed by The Browser Company, seal intact, nested code included
+  [[ -d $1 ]] && /usr/bin/codesign --verify --deep --strict -R "$VENDOR_REQ" "$1" 2>/dev/null
+}
+is_patched() { [[ -f $1/$ADDON_REL ]]; }
+dia_running() { /usr/bin/pgrep -f "^${ARCLOOK_APP}/Contents/MacOS/" >/dev/null 2>&1; }
+app_version() { /usr/bin/plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" 2>/dev/null || print '?'; }
+app_build() { /usr/bin/plutil -extract CFBundleVersion raw "$1/Contents/Info.plist" 2>/dev/null || print '?'; }
+cdhash_of() { /usr/bin/codesign -dvvv "$1" 2>&1 | /usr/bin/awk -F= '/^CDHash=/{print $2}'; }
+
+take_lock() {
+  /bin/mkdir -p "$ARCLOOK_HOME"
+  /bin/chmod 700 "$ARCLOOK_HOME"
+  /bin/mkdir "$LOCK" 2>/dev/null || die "another arclook is running (or crashed: remove \"$LOCK\")"
+  /bin/rm -rf "${ARCLOOK_HOME:?}"/build.*(N) "$ARCLOOK_HOME"/trial.*(N) # leftovers of an interrupted run
+  trap '/bin/rm -rf "${ARCLOOK_HOME:?}"/build.*(N) "$ARCLOOK_HOME"/trial.*(N); /bin/rmdir "$LOCK" 2>/dev/null' EXIT
+  trap 'exit 130' INT TERM HUP
+}
+
+# --- building ---------------------------------------------------------------
+
+addon_sources() { # prints the source files of the add-on, one per line
+  print -l $ROOT/src/addon/core/*.m $ROOT/tweaks/*/*.m(N)
+  # Development and test builds only: the inspector, and any extra sources named
+  # by the test suite. A normal build never includes either.
+  if [[ -n ${ARCLOOK_DEV:-} ]]; then
+    print -l $ROOT/src/addon/dev/*.m
+    [[ -n ${ARCLOOK_EXTRA_SOURCES:-} ]] && print -l ${=ARCLOOK_EXTRA_SOURCES}
+  fi
+  return 0
+}
+
+build_tools() {
+  /bin/mkdir -p "$TOOLS"
+  /usr/bin/clang -Wall -Wextra -O2 -o "$TOOLS/add_load_command" $ROOT/src/patcher/add_load_command.c
+  /usr/bin/clang -Wall -Wextra -O2 -o "$TOOLS/atomic_swap" $ROOT/src/patcher/atomic_swap.c
+}
+
+# build_patched <genuine app> <output app>
+# Clones the genuine app, adds the add-on inside the bundle, and re-signs with
+# the hardened runtime on and a library constraint that admits only macOS
+# itself, The Browser Company's code, and this exact add-on build.
+build_patched() {
+  local src=$1 out=$2 work
+  work=$(/usr/bin/mktemp -d "$ARCLOOK_HOME/build.XXXXXX")
+  /bin/rm -rf "${out:?}"
+  /bin/cp -Rc "$src" "$out"
+
+  local -a sources; sources=(${(f)"$(addon_sources)"})
+  # The build id is a hash of the sources, so the same sources give the same id.
+  local build_id; build_id=$(/bin/cat $sources $ROOT/src/addon/core/*.h | /usr/bin/shasum -a 256 | /usr/bin/cut -c1-16)
+  local -a flags; flags=(-dynamiclib -fobjc-arc -O2 -arch arm64 -mmacosx-version-min=14.0 -Wall -Werror
+    -I$ROOT/src/addon/core -framework AppKit -framework QuartzCore
+    -DARCLOOK_BUILD_ID="\"$build_id\"" -install_name $ADDON_LOAD_PATH)
+  [[ -n ${ARCLOOK_DEV:-} ]] && flags+=(-DARCLOOK_DEV=1 -g)
+  /usr/bin/clang $flags -o "$out/$ADDON_REL" $sources
+
+  /usr/bin/codesign --force --sign - --identifier dev.arclook.addon --timestamp=none "$out/$ADDON_REL" 2>/dev/null
+  local cdhash; cdhash=$(cdhash_of "$out/$ADDON_REL")
+  [[ $cdhash == [0-9a-f](#c40) ]] || die "could not read the add-on's code hash"
+  local cdhash_b64; cdhash_b64=$(print -n -- $cdhash | /usr/bin/xxd -r -p | /usr/bin/base64)
+
+  # Library constraint: what the patched Dia process may load.
+  /bin/cat > "$work/constraint.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>\$or</key><dict>
+  <key>validation-category</key><integer>1</integer>
+  <key>team-identifier</key><string>$TEAM_ID</string>
+  <key>cdhash</key><data>$cdhash_b64</data>
+</dict></dict></plist>
+P
+  # Entitlements: the three device permissions Dia asks users for, plus the one
+  # that lets a process with no team load a library at all. The constraint
+  # above is what narrows that back down.
+  /bin/cat > "$work/entitlements.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+  <key>com.apple.security.device.camera</key><true/>
+  <key>com.apple.security.personal-information.location</key><true/>
+</dict></plist>
+P
+  /usr/bin/plutil -lint -s "$work/constraint.plist" "$work/entitlements.plist"
+
+  "$TOOLS/add_load_command" "$out/Contents/MacOS/Dia" $ADDON_LOAD_PATH
+  # Only the outer bundle is re-signed. Every helper inside keeps The Browser
+  # Company's signature, sandbox and hardened runtime exactly as shipped.
+  /usr/bin/codesign --force --sign - --options runtime --timestamp=none --enforce-constraint-validity \
+    --entitlements "$work/entitlements.plist" --library-constraint "$work/constraint.plist" "$out" 2>/dev/null
+  /bin/rm -rf "${work:?}"
+
+  /usr/bin/codesign --verify --strict "$out" || die "the patched build does not verify"
+  local sig; sig=$(/usr/bin/codesign -dvv "$out" 2>&1)
+  [[ $sig == *"flags=0x10002(adhoc,runtime)"* ]] || die "the patched build does not have the hardened runtime on"
+  [[ $(/usr/bin/codesign -dvvvv "$out" 2>&1) == *"Has Library Load Constraints"* ]] || die "the patched build has no library load constraint"
+  print -- $cdhash
+}
+
+# trial <patched app>: load the patched build once, in a throwaway home folder,
+# and ask the add-on to check itself. Dia's own code never runs: the add-on
+# exits the process as soon as it has written its report.
+trial() {
+  local app=$1 scratch report pid
+  scratch=$(/usr/bin/mktemp -d "$ARCLOOK_HOME/trial.XXXXXX")
+  report=$scratch/report.txt
+  CFFIXED_USER_HOME=$scratch/home ARCLOOK_SELFTEST=$report \
+    "$app/Contents/MacOS/Dia" --headless=new --use-mock-keychain --user-data-dir="$scratch/home/udd" >/dev/null 2>&1 &
+  pid=$!
+  local i; for i in {1..60}; do kill -0 $pid 2>/dev/null || break; sleep 0.25; done
+  if kill -0 $pid 2>/dev/null; then
+    kill -9 $pid 2>/dev/null || true
+    /bin/rm -rf "${scratch:?}"
+    die "trial failed: the add-on did not load in the patched build (nothing was installed)"
+  fi
+  wait $pid 2>/dev/null || true
+  /usr/bin/grep -q '^arclook-selftest done' "$report" 2>/dev/null || { /bin/rm -rf "${scratch:?}"; die "trial failed: no self-test report (nothing was installed)"; }
+  /usr/bin/grep '^unmet ' "$report" | /usr/bin/sed 's/^unmet /  not available in this Dia: /' || true
+  /bin/rm -rf "${scratch:?}"
+}
+
+install_bundle() { # <new app>: swap it over ARCLOOK_APP atomically
+  local new=$1
+  if [[ -e $ARCLOOK_APP ]]; then
+    "$TOOLS/atomic_swap" "$new" "$ARCLOOK_APP"
+    /bin/rm -rf "${new:?}" # now holds the previous app
+  else
+    /bin/mv "$new" "$ARCLOOK_APP"
+  fi
+  [[ -x $LSREGISTER && -z ${ARCLOOK_NO_LSREGISTER:-} ]] && "$LSREGISTER" -f "$ARCLOOK_APP" >/dev/null 2>&1 || true
+}
+
+# --- commands ---------------------------------------------------------------
+
+cmd_apply() {
+  take_lock
+  dia_running && die "quit Dia first, then run this again"
+  build_tools
+
+  if is_genuine "$ARCLOOK_APP"; then
+    # A genuine Dia is installed (first run, or Dia updated itself). Keep a copy.
+    say "Found genuine Dia $(app_version "$ARCLOOK_APP") ($(app_build "$ARCLOOK_APP")). Saving an untouched copy."
+    /bin/mkdir -p "$PRISTINE_DIR"
+    /bin/rm -rf "${PRISTINE_DIR:?}/incoming.app"
+    /bin/cp -Rc "$ARCLOOK_APP" "$PRISTINE_DIR/incoming.app"
+    is_genuine "$PRISTINE_DIR/incoming.app" || die "the saved copy does not verify; nothing was changed"
+    /bin/rm -rf "${PRISTINE:?}"
+    /bin/mv "$PRISTINE_DIR/incoming.app" "$PRISTINE"
+    [[ -x $LSREGISTER && -z ${ARCLOOK_NO_LSREGISTER:-} ]] && "$LSREGISTER" -u "$PRISTINE" >/dev/null 2>&1 || true
+  elif is_patched "$ARCLOOK_APP"; then
+    say "Dia is already patched. Rebuilding from the saved genuine copy."
+  else
+    die "\"$ARCLOOK_APP\" is neither the genuine Dia nor one arclook patched. Reinstall Dia from diabrowser.com and try again."
+  fi
+  # The saved copy is checked every time it is used, not trusted because it is ours.
+  is_genuine "$PRISTINE" || die "the saved genuine copy failed verification. Reinstall Dia from diabrowser.com, then run apply."
+
+  /bin/mkdir -p "$STAGE"
+  local cdhash; cdhash=$(build_patched "$PRISTINE" "$STAGE/Dia.app")
+  say "Built patched Dia $(app_version "$STAGE/Dia.app"). Add-on code hash $cdhash."
+  trial "$STAGE/Dia.app"
+  dia_running && die "Dia was opened while building; quit it and run apply again (nothing was installed)"
+  install_bundle "$STAGE/Dia.app"
+  say "Installed. Open Dia. macOS will ask once for your password for \"Dia Safe Storage\": this is expected after every apply."
+}
+
+cmd_restore() {
+  take_lock
+  dia_running && die "quit Dia first, then run this again"
+  if is_genuine "$ARCLOOK_APP"; then
+    say "The genuine Dia is already installed."
+  else
+    is_genuine "$PRISTINE" || die "no verified genuine copy to restore from. Download Dia from diabrowser.com and replace the app by hand."
+    build_tools
+    /bin/mkdir -p "$STAGE"
+    /bin/rm -rf "${STAGE:?}/Dia.app"
+    /bin/cp -Rc "$PRISTINE" "$STAGE/Dia.app"
+    is_genuine "$STAGE/Dia.app" || die "the restored copy does not verify; nothing was changed"
+    install_bundle "$STAGE/Dia.app"
+    say "Restored genuine Dia $(app_version "$ARCLOOK_APP")."
+  fi
+  if [[ ${1:-} == --purge ]]; then
+    /usr/bin/defaults delete "$ARCLOOK_DOMAIN" >/dev/null 2>&1 || true
+    trap - EXIT
+    /bin/rm -rf "${ARCLOOK_HOME:?}"
+    say "Removed arclook's files and settings. No certificate or key was ever created, so none is left behind."
+  fi
+}
+
+cmd_status() {
+  local state
+  if is_genuine "$ARCLOOK_APP"; then state="genuine (not patched)"
+  elif is_patched "$ARCLOOK_APP"; then state="patched"
+  elif [[ -d $ARCLOOK_APP ]]; then state="unknown (neither genuine nor patched by arclook)"
+  else state="not installed"; fi
+  say "Dia:            $ARCLOOK_APP"
+  say "State:          $state"
+  [[ -d $ARCLOOK_APP ]] && say "Version:        $(app_version "$ARCLOOK_APP") ($(app_build "$ARCLOOK_APP"))"
+  if is_patched "$ARCLOOK_APP"; then
+    local ok=yes sig; sig=$(/usr/bin/codesign -dvv "$ARCLOOK_APP" 2>&1)
+    /usr/bin/codesign --verify --strict "$ARCLOOK_APP" 2>/dev/null || ok="NO (the bundle changed after it was patched; run apply)"
+    say "Seal intact:    $ok"
+    say "Hardened:       $([[ $sig == *runtime* ]] && print yes || print NO)"
+    say "Add-on hash:    $(cdhash_of "$ARCLOOK_APP/$ADDON_REL")"
+    say "Load pinning:   $([[ $(/usr/bin/codesign -dvvvv "$ARCLOOK_APP" 2>&1) == *"Has Library Load Constraints"* ]] && print yes || print NO)"
+  fi
+  if [[ -d $PRISTINE ]]; then
+    say "Saved genuine:  $(app_version "$PRISTINE") ($(app_build "$PRISTINE")), $(is_genuine "$PRISTINE" && print verified || print 'FAILED VERIFICATION')"
+  else
+    say "Saved genuine:  none"
+  fi
+  [[ $(/usr/bin/defaults read "$ARCLOOK_DOMAIN" paused 2>/dev/null) == 1 ]] && say "Tweaks:         paused"
+  local strikes=$ARCLOOK_HOME/state/strikes.plist
+  [[ -f $strikes && $(/usr/bin/plutil -extract count raw "$strikes" 2>/dev/null || print 0) -ge 2 ]] && say "Safe mode:      ON (Dia failed to stay open twice; run: arclook resume)"
+  return 0
+}
+
+tweak_table() { # prints "key<TAB>title<TAB>detail" for every tweak in the source tree
+  local f
+  for f in $ROOT/tweaks/*/*.m(N); do
+    /usr/bin/perl -0ne 'while (/AL_TWEAK\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"/g) { print "$1\t$2\t$3\n" }' "$f"
+  done
+}
+
+cmd_list() {
+  local key title detail on
+  tweak_table | while IFS=$'\t' read -r key title detail; do
+    on=$([[ $(/usr/bin/defaults read "$ARCLOOK_DOMAIN" "$key" 2>/dev/null) == 1 ]] && print on || print off)
+    printf '%-4s %-24s %s\n' "$on" "$key" "$title: $detail"
+  done
+}
+
+cmd_switch() { # on|off <tweak>...
+  local value=$1; shift
+  (( $# )) || die "name at least one tweak (see: arclook list)"
+  local known; known=$(tweak_table | /usr/bin/cut -f1)
+  local key
+  for key in "$@"; do
+    print -l -- ${(f)known} | /usr/bin/grep -qx -- "$key" || die "no tweak named \"$key\" (see: arclook list)"
+    /usr/bin/defaults write "$ARCLOOK_DOMAIN" "$key" -bool $value
+  done
+  say "Done. Changes take effect the next time Dia opens."
+}
+
+case ${1:-} in
+  apply) cmd_apply ;;
+  restore) cmd_restore ${2:-} ;;
+  status) cmd_status ;;
+  list) cmd_list ;;
+  on) shift; cmd_switch true "$@" ;;
+  off) shift; cmd_switch false "$@" ;;
+  pause) /usr/bin/defaults write "$ARCLOOK_DOMAIN" paused -bool true; say "Paused. Tweaks stay off from the next time Dia opens." ;;
+  resume) /usr/bin/defaults write "$ARCLOOK_DOMAIN" paused -bool false; /bin/rm -f "$ARCLOOK_HOME/state/strikes.plist" "$ARCLOOK_HOME/state/launching"; say "Resumed." ;;
+  *) /usr/bin/sed -n '2,12p' $0 | /usr/bin/sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
