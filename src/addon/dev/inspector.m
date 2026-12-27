@@ -1,0 +1,161 @@
+// Dev inspector. Compiled ONLY into development builds (scripts/dev.sh), never
+// into a release build. It lets us look at Dia's native views without a
+// debugger or screen-recording permission.
+//
+// It is inert unless ARCLOOK_DEV_DIR is set. When set, it polls
+// $ARCLOOK_DEV_DIR/cmd twice a second and runs one command per line:
+//   dump               write the view tree of every window to tree.txt
+//   snap               write win-<n>.png for every visible window
+//   action <selector>  send an action down the responder chain
+//   classes <text>     list loaded Objective-C classes whose name contains text
+//   methods <class>    list a class's instance methods and ivars
+// After each batch it writes the batch number to ack.
+#import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+
+static NSString *gDir;
+static NSInteger gBatch;
+
+static NSString *ColorString(CGColorRef c) {
+    if (!c) return @"-";
+    NSColor *n = [[NSColor colorWithCGColor:c] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!n) return @"?";
+    return [NSString stringWithFormat:@"#%02X%02X%02X/%.2f", (int)lround(n.redComponent * 255),
+            (int)lround(n.greenComponent * 255), (int)lround(n.blueComponent * 255), n.alphaComponent];
+}
+
+static void DumpView(NSView *v, int depth, NSMutableString *out) {
+    NSRect f = [v convertRect:v.bounds toView:nil];
+    [out appendFormat:@"%*s%@ [%.0f,%.0f %.0fx%.0f]", depth * 2, "", NSStringFromClass(v.class),
+     f.origin.x, f.origin.y, f.size.width, f.size.height];
+    if (v.hidden) [out appendString:@" HIDDEN"];
+    if (v.alphaValue < 1) [out appendFormat:@" alpha=%.2f", v.alphaValue];
+    CALayer *l = v.layer;
+    if (l) {
+        if (l.backgroundColor) [out appendFormat:@" bg=%@", ColorString(l.backgroundColor)];
+        if (l.cornerRadius > 0) [out appendFormat:@" r=%.1f", l.cornerRadius];
+        if (l.borderWidth > 0) [out appendFormat:@" border=%.1f %@", l.borderWidth, ColorString(l.borderColor)];
+    }
+    if (v.identifier.length) [out appendFormat:@" id=%@", v.identifier];
+    if ([v isKindOfClass:NSTextField.class]) {
+        NSTextField *t = (NSTextField *)v;
+        NSString *s = t.stringValue;
+        if (s.length > 60) s = [[s substringToIndex:60] stringByAppendingString:@"…"];
+        [out appendFormat:@" text=\"%@\" font=%@ %.1f color=%@", s, t.font.fontName, t.font.pointSize,
+         ColorString(t.textColor.CGColor)];
+    }
+    if ([v isKindOfClass:NSImageView.class]) {
+        NSImage *img = ((NSImageView *)v).image;
+        if (img.name) [out appendFormat:@" image=%@", img.name];
+    }
+    NSString *label = v.accessibilityLabel;
+    if (label.length && label.length < 60) [out appendFormat:@" ax=\"%@\"", label];
+    if (v.gestureRecognizers.count) {
+        [out appendString:@" gestures="];
+        for (NSGestureRecognizer *g in v.gestureRecognizers) [out appendFormat:@"%@,", NSStringFromClass(g.class)];
+    }
+    [out appendString:@"\n"];
+    for (NSView *s in v.subviews) DumpView(s, depth + 1, out);
+}
+
+static void Dump(void) {
+    NSMutableString *out = [NSMutableString string];
+    for (NSWindow *w in NSApp.windows) {
+        [out appendFormat:@"WINDOW %@ title=\"%@\" frame=%@ visible=%d level=%ld style=%lx\n",
+         NSStringFromClass(w.class), w.title, NSStringFromRect(w.frame), w.visible, (long)w.level,
+         (unsigned long)w.styleMask];
+        NSView *root = w.contentView.superview ?: w.contentView;
+        if (root) DumpView(root, 1, out);
+    }
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"tree.txt"] atomically:YES
+            encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void Snap(void) {
+    int n = 0;
+    for (NSWindow *w in NSApp.windows) {
+        if (!w.visible) continue;
+        NSView *root = w.contentView.superview ?: w.contentView;
+        if (!root || root.bounds.size.width < 1) continue;
+        NSBitmapImageRep *rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+        if (!rep) continue;
+        [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        [png writeToFile:[gDir stringByAppendingPathComponent:[NSString stringWithFormat:@"win-%d.png", n++]]
+              atomically:YES];
+    }
+}
+
+static void Classes(NSString *needle) {
+    NSMutableArray *names = [NSMutableArray array];
+    unsigned int count = 0;
+    Class *list = objc_copyClassList(&count);
+    for (unsigned int i = 0; i < count; i++) {
+        NSString *name = NSStringFromClass(list[i]);
+        if ([name localizedCaseInsensitiveContainsString:needle]) {
+            Class sup = class_getSuperclass(list[i]);
+            [names addObject:[NSString stringWithFormat:@"%@ : %@", name, sup ? NSStringFromClass(sup) : @"-"]];
+        }
+    }
+    free(list);
+    [names sortUsingSelector:@selector(compare:)];
+    [[names componentsJoinedByString:@"\n"] writeToFile:[gDir stringByAppendingPathComponent:@"classes.txt"]
+                                             atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void Methods(NSString *className) {
+    Class c = NSClassFromString(className);
+    NSMutableString *out = [NSMutableString string];
+    if (!c) { [out appendString:@"no such class\n"]; }
+    for (Class k = c; k && k != NSObject.class && k != NSView.class && k != NSViewController.class &&
+         k != NSWindow.class && k != NSResponder.class; k = class_getSuperclass(k)) {
+        [out appendFormat:@"== %@\n", NSStringFromClass(k)];
+        unsigned int n = 0;
+        Method *ms = class_copyMethodList(k, &n);
+        for (unsigned int i = 0; i < n; i++)
+            [out appendFormat:@"  - %s  %s\n", sel_getName(method_getName(ms[i])), method_getTypeEncoding(ms[i]) ?: ""];
+        free(ms);
+        Ivar *iv = class_copyIvarList(k, &n);
+        for (unsigned int i = 0; i < n; i++)
+            [out appendFormat:@"  ivar %s  %s\n", ivar_getName(iv[i]), ivar_getTypeEncoding(iv[i]) ?: ""];
+        free(iv);
+    }
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"methods.txt"] atomically:YES
+            encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void Poll(void) {
+    NSString *path = [gDir stringByAppendingPathComponent:@"cmd"];
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (!text) return;
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
+        NSString *line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (!line.length) continue;
+        NSRange sp = [line rangeOfString:@" "];
+        NSString *verb = sp.location == NSNotFound ? line : [line substringToIndex:sp.location];
+        NSString *arg = sp.location == NSNotFound ? @"" : [line substringFromIndex:sp.location + 1];
+        @try {
+            if ([verb isEqualToString:@"dump"]) Dump();
+            else if ([verb isEqualToString:@"snap"]) Snap();
+            else if ([verb isEqualToString:@"action"]) [NSApp sendAction:NSSelectorFromString(arg) to:nil from:nil];
+            else if ([verb isEqualToString:@"classes"]) Classes(arg);
+            else if ([verb isEqualToString:@"methods"]) Methods(arg);
+        } @catch (NSException *e) {
+            [[NSString stringWithFormat:@"%@: %@\n", line, e] writeToFile:[gDir stringByAppendingPathComponent:@"error.txt"]
+                                                               atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+    }
+    gBatch++;
+    [[NSString stringWithFormat:@"%ld\n", (long)gBatch] writeToFile:[gDir stringByAppendingPathComponent:@"ack"]
+                                                         atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+__attribute__((constructor)) static void arclook_dev_inspector(void) {
+    const char *dir = getenv("ARCLOOK_DEV_DIR");
+    if (!dir) return;
+    gDir = [NSString stringWithUTF8String:dir];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { Poll(); }];
+    });
+}
