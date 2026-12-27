@@ -2,19 +2,91 @@
 
 Small, strict tweaks that make the Dia browser look and behave like Arc.
 
-Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon, recent macOS.
+Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon, macOS 14 or later, Dia 1.63.0 tested.
 
-**Status: research.** Nothing here patches Dia yet.
+**Status: the installer and safety core work and are tested. One tweak is written. The visual tweaks are not built yet.** See `docs/PLAN.md`.
+
+## What it does
+
+`arclook apply` makes a patched copy of your Dia that loads one small add-on, and keeps the genuine Dia so you can go back. Tweaks are off until you switch them on.
+
+| Tweak | What it changes |
+|---|---|
+| `sidebarDoubleClick` | Double-clicking empty sidebar space opens the command bar (written; not yet checked in a live window) |
+
+The full list of what we want from Arc is in `docs/ARC-LIST.md`.
+
+## Before you install: what you give up
+
+Patching Dia means re-signing it on your Mac. That cannot be undone while the patch is on, and it costs you:
+
+- **Passkeys stored in iCloud Keychain or Touch ID stop working in Dia.** Sites offer a phone or security key instead.
+- **Password-manager desktop unlock may stop working** (1Password checks the browser's signature). The extension itself still works.
+- **macOS asks for your password for "Dia Safe Storage" after every `arclook apply`**, and may ask again for camera, microphone and screen-recording permission.
+- **Dia shows a "Dia has been modified" notice** and tells The Browser Company it has been modified. We do not hide either.
+- **When Dia updates itself, the tweaks are gone** until you run `arclook apply` again. You get the security fix first.
+- **This is unsupported by The Browser Company** and may be against their terms.
+
+What you keep, compared with other tools of this kind: Dia's hardened runtime stays on; the patched Dia will load only macOS, The Browser Company's code and this one add-on build; no signing key is created; nothing is downloaded. Details and the threat table are in `docs/DESIGN.md`.
+
+`arclook restore` puts the genuine Dia back, byte for byte.
+
+## Install
+
+You need Apple's developer tools: `xcode-select --install`.
+
+```sh
+git clone <this repository> ~/dia-arc-tweaks
+cd ~/dia-arc-tweaks
+tests/run.sh          # optional, about 3 minutes: 43 checks on copies of Dia, never your real one
+# quit Dia, then:
+bin/arclook apply
+bin/arclook list
+bin/arclook on sidebarDoubleClick
+```
+
+Open Dia. Changes to switches take effect the next time Dia opens.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `bin/arclook apply` | Builds a patched Dia from the genuine one, tests it, installs it. Run again after Dia updates or after you pull new tweaks |
+| `bin/arclook restore` | Puts the genuine Dia back. `--purge` also removes arclook's folder and settings |
+| `bin/arclook status` | What is installed and whether it checks out |
+| `bin/arclook list` | Tweaks and whether each is on |
+| `bin/arclook on <tweak>`, `off <tweak>` | Switch tweaks |
+| `bin/arclook pause`, `resume` | All tweaks off, keeping your switches; back on, and leave safe mode |
+
+## If something goes wrong
+
+- **Dia will not open:** run `bin/arclook restore`. That always works while the saved genuine copy verifies; if it does not, download Dia again from diabrowser.com.
+- **Dia opens but tweaks are gone:** Dia updated itself, or safe mode switched tweaks off after two failed launches. `bin/arclook status` says which. Run `bin/arclook apply` or `bin/arclook resume`.
+- **A tweak stopped working after a Dia update:** expected. Each tweak checks that the part of Dia it changes is still there and switches itself off if not.
 
 ## Layout
 
 | Folder | What is in it |
 |---|---|
-| `docs/` | The Arc list, the safety rules, the plan |
-| `research/` | Research reports the design is based on |
-| `src/` | The loader and patcher (not started) |
-| `tweaks/` | One folder per tweak (not started) |
-| `scripts/` | Install, restore, verify (not started) |
-| `tests/` | Checks run against each Dia version (not started) |
+| `bin/arclook` | The installer |
+| `src/patcher/` | Two small C tools: add the load command, swap bundles atomically |
+| `src/addon/core/` | The add-on: tweak switches, requirement checks, safe mode |
+| `src/addon/dev/` | Development-only inspector; never in a normal build |
+| `tweaks/` | One folder per tweak |
+| `tests/` | The test suite |
+| `scripts/dev.sh` | Development on an isolated copy of Dia |
+| `docs/` | Design, safety rules, the Arc list, the plan |
+| `research/` | The research the design is based on |
 
-`research/reference/` holds third-party code we read but do not copy. It is not committed.
+## Writing a tweak
+
+Read `docs/PRINCIPLES.md` first. Copy `tweaks/SidebarDoubleClick` as a starting point, then:
+
+```sh
+scripts/dev.sh build
+scripts/dev.sh run yourTweak
+scripts/dev.sh cmd dump      # writes the view tree to build/dev/io/tree.txt
+scripts/dev.sh stop
+```
+
+The dev copy has its own home folder and never touches your real Dia or its data.
