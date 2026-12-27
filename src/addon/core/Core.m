@@ -67,6 +67,52 @@ NSView *ALFindSubview(NSView *root, Class cls) {
     return nil;
 }
 
+static NSMenuItem *FindMenuItem(NSMenu *menu, NSString *title) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title isEqualToString:title] && item.action) return item;
+        if (item.submenu) {
+            NSMenuItem *found = FindMenuItem(item.submenu, title);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
+BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle) {
+    @try {
+        NSMenu *menu = [NSApp.mainMenu itemWithTitle:menuTitle].submenu;
+        NSMenuItem *item = menu ? FindMenuItem(menu, itemTitle) : nil;
+        return item && item.enabled && [NSApp sendAction:item.action to:item.target from:item];
+    } @catch (NSException *exception) {
+        ALLog(@"menu item %@: %@", itemTitle, exception.reason);
+        return NO;
+    }
+}
+
+static char kShiftOurs, kShiftTheirs;
+
+void ALShiftTop(NSView *view, CGFloat delta) {
+    if (!view) return;
+    NSValue *ours = objc_getAssociatedObject(view, &kShiftOurs);
+    NSValue *theirs = objc_getAssociatedObject(view, &kShiftTheirs);
+    NSRect base = view.frame;
+    // Still the frame we set last time: Dia has not laid the view out again,
+    // so start from the frame Dia gave it, not from our shifted one.
+    if (ours && theirs && NSEqualRects(ours.rectValue, base)) base = theirs.rectValue;
+    NSRect want = base;
+    want.origin.y += delta;
+    want.size.height = MAX(0, want.size.height - delta);
+    objc_setAssociatedObject(view, &kShiftTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kShiftOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!NSEqualRects(view.frame, want)) view.frame = want;
+}
+
+static NSMutableSet<NSString *> *gInstalled;
+
+BOOL ALTweakInstalled(const char *key) {
+    return key && [gInstalled containsObject:@(key)];
+}
+
 #pragma mark - Tweak table
 
 static const ALTweak *Tweaks(unsigned long *count) {
@@ -260,6 +306,7 @@ __attribute__((constructor)) static void ArcLookStart(void) {
 
         if (!CrashGuardAllowsTweaks()) return;
 
+        gInstalled = [NSMutableSet set];
         for (unsigned long i = 0; i < count; i++) {
             const ALTweak *tweak = &table[i];
             if (!IsSwitchedOn(tweak)) continue;
@@ -272,6 +319,7 @@ __attribute__((constructor)) static void ArcLookStart(void) {
             BOOL installed = NO;
             @try { installed = tweak->install(); }
             @catch (NSException *exception) { ALLog(@"%s failed to install: %@", tweak->key, exception.reason); }
+            if (installed) [gInstalled addObject:@(tweak->key)];
             ALLog(@"%s %@", tweak->key, installed ? @"installed" : @"did not install");
         }
     }

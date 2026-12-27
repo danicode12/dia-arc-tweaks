@@ -5,7 +5,7 @@
 #   arclook restore    put the genuine Dia back (add --purge to remove everything)
 #   arclook status     what is installed, and whether it checks out
 #   arclook list       tweaks and whether each is on
-#   arclook on|off <tweak>...
+#   arclook on|off <tweak>... | all
 #   arclook pause | resume    all tweaks off, keeping switches | back on, leave safe mode
 #
 # See docs/DESIGN.md for why each step exists.
@@ -352,11 +352,16 @@ cmd_switch() { # true|false <tweak>...
   local value=$1; shift
   (( $# )) || die "name at least one tweak (see: arclook list)"
   local known; known=$(tweak_table | /usr/bin/cut -f1)
+  [[ $# == 1 && $1 == all ]] && set -- ${(f)known}
   local key
   for key in "$@"; do
     print -l -- ${(f)known} | /usr/bin/grep -qxF -- "$key" || die "no tweak named \"$key\" (see: arclook list)"
   done
   for key in "$@"; do /usr/bin/defaults write "$ARCLOOK_DOMAIN" "$key" -bool $value; done
+  local table; table=$(cmd_list)
+  if [[ $table == *$'\n'"on   sidebarAddress "* || $table == "on   sidebarAddress "* ]] && [[ $table != *"on   commandBarCenter "* ]]; then
+    say "Note: sidebarAddress keeps Dia's toolbar visible unless commandBarCenter is also on."
+  fi
   say "Done. Changes take effect the next time Dia opens."
 }
 

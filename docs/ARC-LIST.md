@@ -4,17 +4,24 @@ What we want back from Arc, in priority order. The test for every item: put Arc 
 
 Status values: `wanted` → `researched` → `written` (code exists, passes the self-test, not yet seen working in a live window) → `checked` (seen working in the dev copy) → `shipped`.
 
-Nothing can move past `written` until someone signs in to the dev copy (see `NEEDS-FROM-OWNER.md`, item 3): a fresh Dia shows only a sign-in screen, so there is no sidebar to look at.
+`checked` here means: seen working in the isolated dev copy of Dia 1.63.0, driven by test clicks and key presses and compared by screenshot. Nothing is `shipped` until it has run in an everyday Dia.
 
-| # | Item | Status | Difficulty | Approach |
+| # | Item | Status | Tweak | Notes |
 |---|---|---|---|---|
-| 1 | URL at the top of the sidebar, no toolbar above the page | researched | Medium to hard | Add our own address view under the sidebar header; fade Dia's toolbar out without removing it; clicking the address opens the command bar. The long tail is everything the toolbar did (site permissions, extensions, downloads), which needs a "show the toolbar on demand" fallback. The toolbar is never hidden unless the sidebar address view installed successfully |
-| 2 | ⌘T opens a floating command bar over the page | researched | Easy to trigger, hard to finish | Dia already has a floating command bar on ⌘L, and its shortcuts can be remapped in Settings with no code. What needs code: centring it like Arc, and making Enter open the result in a new tab instead of the current one |
-| 3 | Double-click empty sidebar space opens the command bar | **written** | Easy | `tweaks/SidebarDoubleClick`. Replaces Dia's handler for that gesture (which opens a new tab) with Dia's own "Open Command Bar" action. Falls back to Dia's behaviour if the action is missing |
-| 4 | Arc's sidebar look | researched | Medium; pixel-exact is hard | Row height 36, pitch 41, radius 10, 8 pt padding, favourites tiles 46.5 high. Arc's own sidebar colour sets are still inside Dia's asset bundle. Dia's native theme tint covers the colour wash |
-| 5 | Page as a rounded card inset in the window | researched | Easy to medium | Dia's page container already has corner-radius fields. Target: 10 pt inset top, right and bottom, radius about 6, soft halo |
-| 6 | Little Arc | researched | Hard | Dia has no equivalent; the nearest thing is its popup window class. Probably a later item, possibly a small separate helper app |
-| 7 | No AI clutter | researched | Easy | Hide the chat, trial and upgrade buttons; medium if the layout must close the gaps |
+| 1 | URL at the top of the sidebar, no toolbar above the page | **checked** | `sidebarAddress` | Box under the window buttons, 36 high, radius 10. The toolbar is slid above the visible card, not removed, and comes back from the box's right-click menu. Stays visible in windows without a sidebar (horizontal tabs). Back, Forward and Reload buttons are not drawn; they are in the right-click menu and on their usual shortcuts |
+| 2 | ⌘T opens a floating command bar over the page | **checked** | `newTabCommandBar`, `commandBarCenter`, `plainCommandBar` | Bar is centred, 765 wide, empty after ⌘T; a typed address or a picked suggestion opens in a new tab; Escape creates nothing. A chat question typed there is handled by Dia as usual |
+| 3 | Double-click empty sidebar space opens the command bar | **checked** | `newTabCommandBar` (new-tab bar) or `sidebarDoubleClick` (current-tab bar) | |
+| 4 | Arc's sidebar look | no tweak needed yet | | Measured in the live window, Dia 1.63.0 is already close: tab rows 38 high at 41 pitch with radius 10 (Arc 36, 41, 10); favourites tiles 41 high with a 6 gap (Arc 46.5, 8.5); 13 pt text (Arc about 14). Changing these means writing into Swift objects' internals, which the rules forbid |
+| 5 | Page as a rounded card inset in the window | **checked** | `pageCard` | 10 pt margin top, right and bottom; radius 6 |
+| 6 | Little Arc | not started | | Dia has no equivalent. Needs a helper that catches links from other apps; a project of its own |
+| 7 | No AI clutter | **partly checked** | `sidebarAddress`, `plainCommandBar` | The toolbar's Chat, Personalization, Skills and Autopilot buttons go away with the toolbar; the command bar loses its AI row. Still there: Dia's New Tab page (chat, note, schedule, autopilot tiles) when a tab is opened some other way, and the Chat menu items |
+
+## Not checked yet
+
+- Light appearance, full screen, more than one window, incognito windows, pinned tabs and folders.
+- Sites that show an info bar or a permission prompt while the toolbar is tucked away (the prompt hangs from the toolbar; use Show Toolbar if one seems missing).
+- Extensions' toolbar buttons and the downloads button live in the toolbar: Show Toolbar brings them back.
+- Dragging or resizing the command bar by hand.
 
 ## Arc measurements (points)
 

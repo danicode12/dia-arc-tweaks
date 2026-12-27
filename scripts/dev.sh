@@ -47,7 +47,7 @@ run() {
   rm -f $IO/cmd $IO/ack $IO/probe.log
   # Launched directly, never through `open`: `open` does not reliably pass the
   # environment, and without it the copy would use the real home folder.
-  CFFIXED_USER_HOME=$HOME_DIR ARCLOOK_DEV_DIR=$IO ARCLOOK_PROBE_LOG=$IO/probe.log ARCLOOK_TWEAKS=${1:-none} \
+  CFFIXED_USER_HOME=$HOME_DIR ARCLOOK_DEV_PROBE_LOAD=${ARCLOOK_DEV_PROBE_LOAD:-} ARCLOOK_DEV_DIR=$IO ARCLOOK_PROBE_LOG=$IO/probe.log ARCLOOK_TWEAKS=${1:-none} \
     $ARCLOOK_APP/Contents/MacOS/Dia --use-mock-keychain --user-data-dir=$HOME_DIR/udd \
     >$IO/stdout.log 2>$IO/stderr.log &!
   local i; for i in {1..40}; do [[ -s $IO/probe.log ]] && break; sleep 0.25; done

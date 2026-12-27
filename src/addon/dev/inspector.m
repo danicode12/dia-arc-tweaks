@@ -10,9 +10,16 @@
 //   menu               write the main menu with each item's action selector to menu.txt
 //   classes <text>     list loaded Objective-C classes whose name contains text
 //   methods <class>    list a class's instance methods and ivars
+//   item <title>       trigger the main-menu item with this title
+//   call <class> <sel> call a one-argument (nil) or no-argument method on the first view of that class
+//   click <x> <y> [n]  send a left click (n clicks) at window coordinates of the main window
+//   key <chars> [mods] send a key press to the key window; mods is any of c(md) s(hift) o(ption) t(ctrl)
+//   activate           bring the dev copy to the front
+//   open <url>         hand a URL to the app, as clicking a link in another app would
 // After each batch it writes the batch number to ack.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static NSString *gDir;
 static NSInteger gBatch;
@@ -143,6 +150,122 @@ static void Menu(void) {
             encoding:NSUTF8StringEncoding error:nil];
 }
 
+static NSMenuItem *FindMenuItem(NSMenu *menu, NSString *title) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title isEqualToString:title] && item.action) return item;
+        if (item.submenu) { NSMenuItem *f = FindMenuItem(item.submenu, title); if (f) return f; }
+    }
+    return nil;
+}
+
+static NSView *FindView(NSView *root, Class cls) {
+    if ([root isKindOfClass:cls]) return root;
+    for (NSView *s in root.subviews) { NSView *f = FindView(s, cls); if (f) return f; }
+    return nil;
+}
+
+static NSWindow *MainBrowserWindow(void) {
+    for (NSWindow *w in NSApp.windows)
+        if (w.visible && [NSStringFromClass(w.class) isEqualToString:@"Window.PlatformWindow"]) return w;
+    return NSApp.mainWindow;
+}
+
+static void Note(NSString *text) {
+    [text writeToFile:[gDir stringByAppendingPathComponent:@"note.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void Call(NSString *arg) {
+    NSArray *parts = [arg componentsSeparatedByString:@" "];
+    if (parts.count != 2) return;
+    Class cls = NSClassFromString(parts[0]);
+    SEL sel = NSSelectorFromString(parts[1]);
+    NSView *target = nil;
+    for (NSWindow *w in NSApp.windows) {
+        NSView *root = w.contentView.superview ?: w.contentView;
+        if (cls && root && (target = FindView(root, cls))) break;
+    }
+    if (!target || ![target respondsToSelector:sel]) { Note(@"call: no target\n"); return; }
+    if ([parts[1] hasSuffix:@":"]) ((void (*)(id, SEL, id))objc_msgSend)(target, sel, nil);
+    else ((void (*)(id, SEL))objc_msgSend)(target, sel);
+    Note(@"call: sent\n");
+}
+
+static void Click(NSString *arg) {
+    NSArray *parts = [arg componentsSeparatedByString:@" "];
+    if (parts.count < 2) return;
+    NSWindow *w = MainBrowserWindow();
+    NSPoint p = NSMakePoint([parts[0] doubleValue], [parts[1] doubleValue]);
+    NSInteger clicks = parts.count > 2 ? [parts[2] integerValue] : 1;
+    for (NSInteger i = 1; i <= clicks; i++) {
+        for (int up = 0; up < 2; up++) {
+            NSEvent *e = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+                                            location:p modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                        windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:i pressure:up ? 0 : 1];
+            [NSApp sendEvent:e];
+        }
+    }
+}
+
+static void Key(NSString *arg) {
+    NSArray *parts = [arg componentsSeparatedByString:@" "];
+    NSString *chars = parts[0];
+    if ([chars isEqualToString:@"esc"]) chars = @"\x1b";
+    if ([chars isEqualToString:@"return"]) chars = @"\r";
+    NSEventModifierFlags mods = 0;
+    if (parts.count > 1) {
+        NSString *m = parts[1];
+        if ([m containsString:@"c"]) mods |= NSEventModifierFlagCommand;
+        if ([m containsString:@"s"]) mods |= NSEventModifierFlagShift;
+        if ([m containsString:@"o"]) mods |= NSEventModifierFlagOption;
+        if ([m containsString:@"t"]) mods |= NSEventModifierFlagControl;
+    }
+    NSWindow *w = NSApp.keyWindow ?: MainBrowserWindow();
+    for (int up = 0; up < 2; up++) {
+        NSEvent *e = [NSEvent keyEventWithType:up ? NSEventTypeKeyUp : NSEventTypeKeyDown location:NSZeroPoint
+                                 modifierFlags:mods timestamp:NSProcessInfo.processInfo.systemUptime
+                                  windowNumber:w.windowNumber context:nil characters:chars
+                   charactersIgnoringModifiers:chars isARepeat:NO keyCode:0];
+        [NSApp sendEvent:e];
+    }
+}
+
+static void ConstraintsOf(NSView *v, NSMutableString *out) {
+    [out appendFormat:@"== %@ frame=%@ translates=%d superview=%@\n", NSStringFromClass(v.class), NSStringFromRect(v.frame),
+     v.translatesAutoresizingMaskIntoConstraints, NSStringFromClass(v.superview.class)];
+    for (NSView *holder = v; holder; holder = holder.superview) {
+        for (NSLayoutConstraint *c in holder.constraints) {
+            if (c.firstItem != v && c.secondItem != v) continue;
+            [out appendFormat:@"  [on %@] %@.%ld %ld %@.%ld *%.2f + %.1f prio=%.0f active=%d\n", NSStringFromClass(holder.class),
+             NSStringFromClass([c.firstItem class]), (long)c.firstAttribute, (long)c.relation,
+             c.secondItem ? NSStringFromClass([c.secondItem class]) : @"-", (long)c.secondAttribute, c.multiplier, c.constant,
+             c.priority, c.active];
+        }
+        if (holder != v && holder != v.superview) break;
+    }
+}
+
+static void CollectViews(NSView *root, Class cls, NSMutableArray *into) {
+    if ([root isKindOfClass:cls]) [into addObject:root];
+    for (NSView *s in root.subviews) CollectViews(s, cls, into);
+}
+
+// constraints <class>: constraints touching each view of that class, its direct subviews, and its superview
+static void Constraints(NSString *className) {
+    NSMutableString *out = [NSMutableString string];
+    Class cls = NSClassFromString(className);
+    NSMutableArray *views = [NSMutableArray array];
+    for (NSWindow *w in NSApp.windows) {
+        NSView *root = w.contentView.superview ?: w.contentView;
+        if (cls && root) CollectViews(root, cls, views);
+    }
+    for (NSView *v in views) {
+        ConstraintsOf(v, out);
+        for (NSView *s in v.subviews) ConstraintsOf(s, out);
+        [out appendString:@"----\n"];
+    }
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"constraints.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 static void Poll(void) {
     NSString *path = [gDir stringByAppendingPathComponent:@"cmd"];
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -161,6 +284,22 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"menu"]) Menu();
             else if ([verb isEqualToString:@"classes"]) Classes(arg);
             else if ([verb isEqualToString:@"methods"]) Methods(arg);
+            else if ([verb isEqualToString:@"item"]) {
+                NSMenuItem *it = FindMenuItem(NSApp.mainMenu, arg);
+                BOOL sent = it && [NSApp sendAction:it.action to:it.target from:it];
+                Note([NSString stringWithFormat:@"item %@: found=%d enabled=%d sent=%d\n", arg, it != nil, it.enabled, sent]);
+            }
+            else if ([verb isEqualToString:@"call"]) Call(arg);
+            else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
+            else if ([verb isEqualToString:@"activate"]) { [NSApp activateIgnoringOtherApps:YES]; [MainBrowserWindow() makeKeyAndOrderFront:nil]; }
+            else if ([verb isEqualToString:@"open"]) {
+                id d = NSApp.delegate; NSURL *u = [NSURL URLWithString:arg];
+                BOOL can = u && [d respondsToSelector:@selector(application:openURLs:)];
+                if (can) [d application:NSApp openURLs:@[u]];
+                Note([NSString stringWithFormat:@"open: delegate=%@ sent=%d\n", NSStringFromClass([d class]), can]);
+            }
+            else if ([verb isEqualToString:@"click"]) Click(arg);
+            else if ([verb isEqualToString:@"key"]) Key(arg);
         } @catch (NSException *e) {
             [[NSString stringWithFormat:@"%@: %@\n", line, e] writeToFile:[gDir stringByAppendingPathComponent:@"error.txt"]
                                                                atomically:YES encoding:NSUTF8StringEncoding error:nil];
@@ -171,10 +310,34 @@ static void Poll(void) {
                                                          atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// Dev probe: logs what Dia passes to and gets back from its page-load call.
+static IMP gLoadOrig;
+static id ProbeLoad(id self, SEL _cmd, id url, id origin, long long transition, BOOL fromBar, BOOL typedHttp) {
+    BOOL popover = NO;
+    for (NSWindow *w in NSApp.windows) {
+        NSView *root = w.contentView.superview;
+        for (NSView *s in root.subviews) if ([NSStringFromClass(s.class) containsString:@"DynamicPopover"]) popover = YES;
+        for (NSView *s in w.contentView.subviews) if ([NSStringFromClass(s.class) containsString:@"DynamicPopover"]) popover = YES;
+    }
+    id r = ((id (*)(id, SEL, id, id, long long, BOOL, BOOL))gLoadOrig)(self, _cmd, url, origin, transition, fromBar, typedHttp);
+    NSString *line = [NSString stringWithFormat:@"load url=%@ (%@) origin=%@ transition=%lld fromBar=%d typedHttp=%d -> %@ (%@) popoverMounted=%d\n",
+                      url, NSStringFromClass([url class]), origin, transition, fromBar, typedHttp, r, NSStringFromClass([r class]), popover];
+    NSString *path = [gDir stringByAppendingPathComponent:@"load.log"];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!h) { [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
+    else { [h seekToEndOfFile]; [h writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [h closeFile]; }
+    return r;
+}
+
 __attribute__((constructor)) static void arclook_dev_inspector(void) {
     const char *dir = getenv("ARCLOOK_DEV_DIR");
     if (!dir) return;
     gDir = [NSString stringWithUTF8String:dir];
+    if (getenv("ARCLOOK_DEV_PROBE_LOAD")) {
+        Class c = NSClassFromString(@"ArcWebContentsNavigationController");
+        Method m = class_getInstanceMethod(c, NSSelectorFromString(@"load:initiatorOrigin:transition:fromAddressBar:typedWithHttpScheme:"));
+        if (m) gLoadOrig = method_setImplementation(m, (IMP)ProbeLoad);
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { Poll(); }];
     });

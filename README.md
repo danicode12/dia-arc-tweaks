@@ -4,7 +4,7 @@ Small, strict tweaks that make the Dia browser look and behave like Arc.
 
 Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon, macOS 14 or later, Dia 1.63.0 tested.
 
-**Status: the installer and safety core work and are tested. One tweak is written. The visual tweaks are not built yet.** See `docs/PLAN.md`.
+**Status: the installer, the safety core and six tweaks work in an isolated test copy of Dia 1.63.0. Nobody has installed it over an everyday Dia yet.** See `docs/PLAN.md`.
 
 ## What it does
 
@@ -12,7 +12,14 @@ Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon,
 
 | Tweak | What it changes |
 |---|---|
-| `sidebarDoubleClick` | Double-clicking empty sidebar space opens the command bar (written; not yet checked in a live window) |
+| `sidebarAddress` | The page address sits in a rounded box at the top of the sidebar; Dia's toolbar is tucked away so the page fills its card. Click the box for the command bar; right-click it for Back, Forward, Reload, Copy URL and Show Toolbar |
+| `commandBarCenter` | The command bar (⌘L) opens in the middle of the window, 765 points wide. `sidebarAddress` only tucks the toolbar away while this is on |
+| `plainCommandBar` | The floating command bar is a text field and suggestions only: no "Add tabs or files", microphone or Go row |
+| `newTabCommandBar` | New Tab (⌘T, the menu item, the sidebar's New button, a double-click on empty sidebar space) opens the command bar over the page. Your pick opens in a new tab; Escape creates nothing |
+| `sidebarDoubleClick` | Double-clicking empty sidebar space opens the command bar for the current tab. Only needed if `newTabCommandBar` is off |
+| `pageCard` | Arc's page margins (10 points) and corner radius (6) |
+
+For the full Arc feel, switch them all on: `bin/arclook on all`.
 
 The full list of what we want from Arc is in `docs/ARC-LIST.md`.
 
@@ -42,7 +49,7 @@ tests/run.sh          # optional, about 4 minutes: 60 checks on copies of Dia, n
 # quit Dia, then:
 bin/arclook apply
 bin/arclook list
-bin/arclook on sidebarDoubleClick
+bin/arclook on all
 ```
 
 Open Dia. Changes to switches take effect the next time Dia opens.
@@ -55,7 +62,7 @@ Open Dia. Changes to switches take effect the next time Dia opens.
 | `bin/arclook restore` | Puts the genuine Dia back. `--purge` also removes arclook's folder and settings |
 | `bin/arclook status` | What is installed and whether it checks out |
 | `bin/arclook list` | Tweaks and whether each is on |
-| `bin/arclook on <tweak>`, `off <tweak>` | Switch tweaks |
+| `bin/arclook on <tweak>`, `off <tweak>` | Switch tweaks; `all` means every tweak |
 | `bin/arclook pause`, `resume` | All tweaks off, keeping your switches; back on, and leave safe mode |
 
 ## If something goes wrong

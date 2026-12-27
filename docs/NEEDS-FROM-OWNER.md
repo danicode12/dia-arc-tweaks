@@ -5,8 +5,24 @@ Things only the owner can do or decide. Work continues without them; each entry 
 | # | Need | Why | Blocks | Status |
 |---|---|---|---|---|
 | 1 | Arc screenshots or screen recordings, if any exist (sidebar, command bar, Little Arc, a full window in light and dark) | Arc is switched off, so we cannot take new ones; the look is matched against these | Nothing | answered 2026-12-27: owner has none; work from public information |
-| 2 | Confirm before the tweaked Dia replaces the everyday Dia | All development happens on a separate copy with its own empty profile, so the real Dia and its data are never touched. Switching over is the owner's call | The final switch-over only | agreed 2026-12-27; still asks before switching |
-| 3 | **Sign in to the development copy of Dia, once.** Run `scripts/dev.sh build && scripts/dev.sh run` from the project folder, sign in with your Dia account in the window that opens, get to a normal browser window, then leave it open or quit it | A fresh Dia shows only an account sign-in screen. Every visual tweak has to be built and checked against the real sidebar, toolbar and command bar, and those do not exist until someone is signed in. We do not bypass the sign-in. This also answers an open question: whether a re-signed Dia can stay signed in at all, since it loses access to the vendor's protected keychain group | Building and checking every visual tweak (phases 3 and 4). The loader, updater, safety core and docs do not depend on it | **open — highest priority** |
+| 2 | Confirm before the tweaked Dia replaces the everyday Dia | All development happens on a separate copy with its own empty profile, so the real Dia and its data are never touched. Switching over is the owner's call | The final switch-over only | **open — next step.** See "Switching over" below |
+| 3 | **Sign in to the development copy of Dia, once.** Run `scripts/dev.sh build && scripts/dev.sh run` from the project folder, sign in with your Dia account in the window that opens, get to a normal browser window, then leave it open or quit it | A fresh Dia shows only an account sign-in screen. Every visual tweak has to be built and checked against the real sidebar, toolbar and command bar, and those do not exist until someone is signed in. We do not bypass the sign-in. This also answers an open question: whether a re-signed Dia can stay signed in at all, since it loses access to the vendor's protected keychain group | Building and checking every visual tweak (phases 3 and 4). The loader, updater, safety core and docs do not depend on it | done 2026-12-27 |
 | 4 | Decide what to do about Dia's own "Dia has been modified" notice | Dia checks itself and shows this notice with a "Don't show this again" box when it is modified. It also reports the modification to The Browser Company's telemetry. Our default: leave both alone (you tick the box once per change; we never hide ourselves from the vendor). Say if you want something different | Nothing | open |
 | 5 | Your friend's GitHub username, or invite them yourself | The repository is private at github.com/danicode12/dia-arc-tweaks. They need access to clone it. Best sent after the visual tweaks exist | Sharing only | open |
 | 6 | Optional tidy-up: delete the `com.dia.instance.*.plist` files in `~/Library/Preferences` | Each isolated test copy of Dia leaves one small settings file there (Dia names them after the test folder). They are not used by your real Dia and are harmless | Nothing | open |
+| 7 | Look at the dev copy with all tweaks on and say what feels wrong | `scripts/dev.sh run all` opens it. Everything so far was checked by screenshot and test clicks, not by a person using it | Polish | open |
+
+## Switching over (item 2)
+
+When you are ready to try it on your everyday Dia:
+
+```sh
+cd ~/Desktop/dia-arc-tweaks
+# quit Dia first
+bin/arclook apply
+bin/arclook on all
+```
+
+Then open Dia. Expect: one macOS prompt for the "Dia Safe Storage" password, possibly a prompt allowing Terminal to change apps, and Dia's own "Dia has been modified" notice. To go back at any time: quit Dia, `bin/arclook restore`.
+
+What this first real install will tell us (none of it can be learned on the dev copy, which uses a stand-in keychain): whether your Dia stays signed in, how many prompts there are, and whether Dia's updater still works on the patched copy.

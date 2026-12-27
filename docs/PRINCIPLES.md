@@ -5,7 +5,7 @@ Priorities, in order: security, safety, reliability, then looks.
 ## Every tweak
 
 1. Off by default.
-2. Appearance and window behaviour only. A tweak never reads page content, tabs, history, cookies or passwords, and never touches Dia's networking, updater, sign-in or self-check.
+2. Appearance and window behaviour only. A tweak never reads page content, history, cookies or passwords, and never touches Dia's networking, updater, sign-in or self-check. Two narrow exceptions, each stated in the tweak's header: `sidebarAddress` reads the address Dia itself shows in its toolbar, to show it in the sidebar; `newTabCommandBar` takes the one address Dia is about to load from the command bar and hands it back to Dia to open in a new tab. Neither stores, logs or sends it.
 3. No network access.
 4. It lists every Dia class and method it depends on, with the method's exact signature. If any is missing or changed, the core does not install the tweak.
 5. If something it expects at run time is not there, it falls back to Dia's own behaviour. It never crashes Dia.

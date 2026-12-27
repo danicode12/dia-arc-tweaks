@@ -47,4 +47,20 @@ void ALLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 // First subview (depth-first) of the given class, or nil.
 NSView *_Nullable ALFindSubview(NSView *root, Class cls);
 
+// Whether another tweak was installed in this run of Dia (it is switched on,
+// its requirements were met and its install succeeded). Ask at the time of
+// use, not during install: tweaks install in no particular order.
+BOOL ALTweakInstalled(const char *key);
+
+// Triggers Dia's own main-menu item, found by its English title inside one
+// named top-level menu (so nothing with the same title elsewhere can be
+// picked). Returns NO, having done nothing, if it is missing or disabled.
+BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle);
+
+// Moves the top edge of a view in a flipped parent down by `delta` points
+// (negative moves it up), keeping its bottom edge. Safe to call after every
+// layout pass: it recognises a frame it set itself and does not shift twice.
+// Pass 0 to give the view back the frame Dia last assigned.
+void ALShiftTop(NSView *view, CGFloat delta);
+
 NS_ASSUME_NONNULL_END
