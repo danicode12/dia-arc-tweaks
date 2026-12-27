@@ -2,3 +2,4 @@ research/reference/
 .DS_Store
 build/
 *.dylib
+research/arc-reference/images/
