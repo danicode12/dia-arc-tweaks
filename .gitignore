@@ -1,0 +1,4 @@
+research/reference/
+.DS_Store
+build/
+*.dylib
