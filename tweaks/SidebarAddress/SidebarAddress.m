@@ -4,8 +4,9 @@
 // Right-clicking it offers Back, Forward, Reload, Copy URL and Show Toolbar.
 //
 // How:
-//  - After Dia lays out its sidebar, the tab area is moved down 41 points and
-//    our box is placed in the gap under the window buttons.
+//  - After Dia lays out its sidebar, the tab area is moved down 39 points and
+//    in 2 points from each side (Arc's 8 point side padding), and our box is
+//    placed in the gap under the window buttons.
 //  - After Dia lays out a page pane, the pane is slid up by the height of its
 //    toolbar, so the toolbar sits just above the visible card and the page
 //    fills the card. The toolbar is never hidden, removed or resized, and it
@@ -35,7 +36,11 @@
 #import <objc/runtime.h>
 
 static const char *kContainerClass = "_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView";
-static const CGFloat kBoxHeight = 36, kBoxInset = 6, kBoxOverlap = 3, kShift = 41, kMinSidebarWidth = 120;
+// Arc's numbers, measured from screenshots: the box is 36 points high, starts
+// 45 points below the window's top edge and 8 points in from the sidebar's
+// sides; the favourites start 8 points under it. Dia's header is 50 points
+// high and its sidebar content is 6 points in from the sides.
+static const CGFloat kBoxHeight = 36, kBoxInset = 8, kBoxOverlap = 5, kShift = 39, kSideInset = 2, kMinSidebarWidth = 120;
 
 static IMP gContainerLayout, gPaneLayout;
 static BOOL gToolbarShown; // the user asked for the toolbar back (this run only)
@@ -77,7 +82,7 @@ static void RelayoutPanes(NSWindow *window) {
         self.layer.cornerRadius = 10;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         _label = [NSTextField labelWithString:@""];
-        _label.font = [NSFont systemFontOfSize:13];
+        _label.font = [NSFont systemFontOfSize:13.5];
         _label.lineBreakMode = NSLineBreakByTruncatingTail;
         _label.autoresizingMask = NSViewWidthSizable;
         [self addSubview:_label];
@@ -100,11 +105,11 @@ static void RelayoutPanes(NSWindow *window) {
 - (void)layout {
     [super layout];
     CGFloat h = ceil(self.label.intrinsicContentSize.height);
-    self.label.frame = NSMakeRect(12, floor((NSHeight(self.bounds) - h) / 2), MAX(0, NSWidth(self.bounds) - 24), h);
+    self.label.frame = NSMakeRect(13, floor((NSHeight(self.bounds) - h) / 2), MAX(0, NSWidth(self.bounds) - 26), h);
 }
 
 - (void)updateLayer {
-    CGFloat alpha = self.pressed ? 0.16 : (self.hovered ? 0.13 : 0.09);
+    CGFloat alpha = self.pressed ? 0.18 : (self.hovered ? 0.15 : 0.11);
     // labelColor is white in a dark sidebar and black in a light one, so the
     // fill is a soft step away from the sidebar colour either way.
     self.layer.backgroundColor = [NSColor.labelColor colorWithAlphaComponent:alpha].CGColor;
@@ -116,7 +121,7 @@ static void RelayoutPanes(NSWindow *window) {
     BOOL empty = text.length == 0;
     NSString *shown = empty ? @"Search or Enter URL…" : text;
     if (![self.label.stringValue isEqualToString:shown]) self.label.stringValue = shown;
-    self.label.textColor = empty ? NSColor.tertiaryLabelColor : NSColor.labelColor;
+    self.label.textColor = empty ? NSColor.tertiaryLabelColor : NSColor.secondaryLabelColor; // Arc's address is quieter than tab titles
     self.accessibilityValue = text;
 }
 
@@ -138,7 +143,11 @@ static void RelayoutPanes(NSWindow *window) {
         if (source != before) [self watch:source];
         if ((source != nil) != (before != nil)) RelayoutPanes(window); // the toolbar follows the box
     }
-    [self showText:source.string ?: @""];
+    // Dia's field shows "site / page title"; Arc's box showed the site only.
+    NSString *text = source.string ?: @"";
+    NSRange cut = [text rangeOfString:@" / "];
+    if (cut.location != NSNotFound && cut.location > 0) text = [text substringToIndex:cut.location];
+    [self showText:text];
 }
 
 // Dia's toolbar address field in this window. With split panes there is one
@@ -263,10 +272,10 @@ static void ArrangeSidebar(NSView *container) {
     box.hidden = !show;
     if (show) {
         box.frame = NSMakeRect(kBoxInset, NSMaxY(header.frame) - kBoxOverlap, width - 2 * kBoxInset, kBoxHeight);
-        ALShiftTop(content, kShift);
+        ALInsetFrame(content, kShift, kSideInset, kSideInset);
         [box refresh];
     } else {
-        ALShiftTop(content, 0);
+        ALInsetFrame(content, 0, 0, 0);
     }
     if (box.onScreen != show) {
         box.onScreen = show;

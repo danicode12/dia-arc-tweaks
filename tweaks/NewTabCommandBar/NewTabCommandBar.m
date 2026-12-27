@@ -69,9 +69,9 @@ static BOOL CanOpenInNewTab(void) {
 
 // YES only if a floating command bar is now open in the front window and
 // marked as standing for a new tab. On NO the caller runs Dia's own New Tab.
-static BOOL OpenBarForNewTab(void) {
+static BOOL OpenBarForNewTab(NSWindow *window) {
     @try {
-        NSWindow *window = NSApp.keyWindow;
+        if (!window) window = NSApp.keyWindow ?: NSApp.mainWindow;
         if (!window || !CanOpenInNewTab()) return NO;
         if (!OpenBar(window)) {
             gOpeningBar = YES;
@@ -113,27 +113,27 @@ static BOOL IsFileMenuItem(NSMenuItem *item, NSString *title) {
 static void Perform(NSMenuItem *self, SEL _cmd, id sender) {
     BOOL handled = NO;
     @try {
-        if (IsFileMenuItem(self, @"New Tab")) handled = OpenBarForNewTab();
+        if (IsFileMenuItem(self, @"New Tab")) handled = OpenBarForNewTab(nil);
         // Someone opened the ordinary command bar (⌘L): it is for the current tab.
-        else if (!gOpeningBar && IsFileMenuItem(self, @"Open Command Bar")) SetForNewTab(NSApp.keyWindow, NO);
+        else if (!gOpeningBar && IsFileMenuItem(self, @"Open Command Bar")) SetForNewTab(NSApp.keyWindow ?: NSApp.mainWindow, NO);
     } @catch (NSException *exception) {
         ALLog(@"newTabCommandBar: %@", exception.reason);
     }
     if (!handled) ((void (*)(id, SEL, id))gPerform)(self, _cmd, sender);
 }
 
-static void NewButtonClick(id self, SEL _cmd) {
-    if (OpenBarForNewTab()) return;
+static void NewButtonClick(NSView *self, SEL _cmd) {
+    if (OpenBarForNewTab([self isKindOfClass:NSView.class] ? self.window : nil)) return;
     ((void (*)(id, SEL))gNewButtonClick)(self, _cmd);
 }
 
-static void DoubleClick(id self, SEL _cmd, id recognizer) {
-    if (OpenBarForNewTab()) return;
+static void DoubleClick(NSView *self, SEL _cmd, id recognizer) {
+    if (OpenBarForNewTab([self isKindOfClass:NSView.class] ? self.window : nil)) return;
     ((void (*)(id, SEL, id))gDoubleClick)(self, _cmd, recognizer);
 }
 
 static id Load(id self, SEL _cmd, NSURL *url, id origin, long long transition, BOOL fromAddressBar, BOOL typedWithHttpScheme) {
-    NSWindow *window = NSApp.keyWindow;
+    NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;
     if (fromAddressBar && IsForNewTab(window)) {
         SetForNewTab(window, NO);
         @try {

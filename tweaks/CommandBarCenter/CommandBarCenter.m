@@ -1,6 +1,6 @@
 // Centred command bar: Dia's command bar (⌘L) opens in the middle of the
-// window, 765 points wide, as Arc's did, instead of hanging off the toolbar's
-// address field.
+// page area (the window without the sidebar), 765 points wide with corner radius 12, as Arc's did, instead of
+// hanging off the toolbar's address field.
 //
 // How: the command bar lives in a floating panel view inside the browser
 // window. Whenever Dia gives that panel a frame, the frame's left edge, width
@@ -8,13 +8,17 @@
 //
 // Known limit: the bar cannot be dragged or resized by hand while this is on.
 //
-// Touches: the frame of one panel view. Reads nothing. No network.
+// Touches: the frame of one panel view and the corner radius of the layers
+// that frame the bar. Reads nothing. No network.
 #import "ArcLook.h"
 
 static const char *kPanelClass = "_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView";
-static const CGFloat kBarWidth = 765, kPanelMargin = 10, kSideRoom = 40, kTopFraction = 0.2;
+static const CGFloat kBarWidth = 765, kPanelMargin = 10, kSideRoom = 40;
+// The bar is placed so that it is centred in the window when its list of
+// suggestions is full (about this tall), and it does not jump as the list grows.
+static const CGFloat kFullHeight = 327, kMinTop = 60, kRadius = 12;
 
-static IMP gSetFrame, gMovedToSuperview;
+static IMP gSetFrame, gSetFrameOrigin, gMovedToSuperview, gLayout;
 
 // The frame we want for a panel Dia wants at `frame`, or `frame` unchanged if
 // this is not a command bar in a browser window.
@@ -27,11 +31,17 @@ static NSRect Centred(NSView *panel, NSRect frame) {
     // The panel has a 10 point invisible border for its resize handles.
     CGFloat width = MIN(kBarWidth, room - 2 * kSideRoom) + 2 * kPanelMargin;
     if (width < 300 || height < 200) return frame;
-    CGFloat top = round(height * kTopFraction) - kPanelMargin;
+    CGFloat top = MAX(kMinTop, round((height - kFullHeight) / 2)) - kPanelMargin;
     // In a short window a long list of suggestions must not run off the bottom.
     top = MAX(0, MIN(top, height - NSHeight(frame)));
     frame.size.width = width;
-    frame.origin.x = round((room - width) / 2);
+    // Centred over the page area (the window without the sidebar).
+    CGFloat centre = room / 2;
+    Class pageAreaClass = ALClass("Window.ContentContainerView");
+    NSView *root = panel.window.contentView.superview ?: panel.window.contentView;
+    NSView *pageArea = (pageAreaClass && root) ? ALFindSubview(root, pageAreaClass) : nil;
+    if (pageArea && NSWidth(pageArea.frame) >= width) centre = NSMidX([holder convertRect:pageArea.bounds fromView:pageArea]);
+    frame.origin.x = round(MAX(0, MIN(centre - width / 2, room - width)));
     frame.origin.y = holder.isFlipped ? top : height - top - NSHeight(frame);
     return frame;
 }
@@ -39,6 +49,36 @@ static NSRect Centred(NSView *panel, NSRect frame) {
 static void SetFrame(NSView *self, SEL _cmd, NSRect frame) {
     @try { frame = Centred(self, frame); } @catch (NSException *exception) { ALLog(@"commandBarCenter: %@", exception.reason); }
     ((void (*)(id, SEL, NSRect))gSetFrame)(self, _cmd, frame);
+}
+
+// Dia moves the panel on its own when it is dragged; keep it centred.
+static void SetFrameOrigin(NSView *self, SEL _cmd, NSPoint origin) {
+    @try {
+        NSRect frame = self.frame;
+        frame.origin = origin;
+        origin = Centred(self, frame).origin;
+    } @catch (NSException *exception) {
+        ALLog(@"commandBarCenter: %@", exception.reason);
+    }
+    ((void (*)(id, SEL, NSPoint))gSetFrameOrigin)(self, _cmd, origin);
+}
+
+// Arc's bar has gentler corners (radius 12) than Dia's (20).
+static void SoftenCorners(NSView *view, int depth) {
+    if (view.layer.cornerRadius > kRadius && view.layer.cornerRadius <= 24) view.layer.cornerRadius = kRadius;
+    if (depth > 0) for (NSView *sub in view.subviews) SoftenCorners(sub, depth - 1);
+}
+
+static void Layout(NSView *self, SEL _cmd) {
+    ((void (*)(id, SEL))gLayout)(self, _cmd);
+    @try {
+        Class barClass = ALClass("BoostCommandBar.RootView");
+        if (!barClass || !ALFindSubview(self, barClass)) return;
+        // Only the panel's own frame layers (down to the bar), not what is inside the bar.
+        for (NSView *sub in self.subviews) if (ALFindSubview(sub, barClass)) SoftenCorners(sub, 2);
+    } @catch (NSException *exception) {
+        ALLog(@"commandBarCenter: %@", exception.reason);
+    }
 }
 
 // Dia may size the panel before putting it in the window; place it again once it is in.
@@ -50,13 +90,18 @@ static void MovedToSuperview(NSView *self, SEL _cmd) {
 static const ALRequirement kNeeds[] = {
     {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "setFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"},
     {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "viewDidMoveToSuperview", "v16@0:8"},
+    {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "setFrameOrigin:", "v32@0:8{CGPoint=dd}16"},
+    {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "layout", "v16@0:8"},
     {"BoostCommandBar.RootView", NULL, NULL},
     {"Window.PlatformWindow", NULL, NULL},
+    {"Window.ContentContainerView", NULL, NULL},
 };
 
 static BOOL Install(void) {
     Class panel = ALClass(kPanelClass);
     return ALHook(panel, @selector(setFrame:), (IMP)SetFrame, &gSetFrame) &&
+           ALHook(panel, @selector(setFrameOrigin:), (IMP)SetFrameOrigin, &gSetFrameOrigin) &&
+           ALHook(panel, @selector(layout), (IMP)Layout, &gLayout) &&
            ALHook(panel, @selector(viewDidMoveToSuperview), (IMP)MovedToSuperview, &gMovedToSuperview);
 }
 

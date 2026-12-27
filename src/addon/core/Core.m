@@ -90,32 +90,39 @@ BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle) {
     }
 }
 
-static char kShiftOurs, kShiftTheirs, kShiftDelta;
+static char kInsetOurs, kInsetTheirs, kInsetLast;
 
-void ALShiftTop(NSView *view, CGFloat delta) {
+void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right) {
     if (!view) return;
-    NSValue *ours = objc_getAssociatedObject(view, &kShiftOurs);
-    NSValue *theirs = objc_getAssociatedObject(view, &kShiftTheirs);
-    CGFloat lastDelta = [objc_getAssociatedObject(view, &kShiftDelta) doubleValue];
+    NSValue *ours = objc_getAssociatedObject(view, &kInsetOurs);
+    NSValue *theirs = objc_getAssociatedObject(view, &kInsetTheirs);
+    NSValue *last = objc_getAssociatedObject(view, &kInsetLast); // the insets applied last time, as a rect
     NSRect base = view.frame;
     if (ours && theirs && NSEqualRects(ours.rectValue, base)) {
         // Still the frame we set last time: Dia has not laid the view out
         // again, so start from the frame Dia gave it.
         base = theirs.rectValue;
-    } else if (ours && lastDelta != 0 && NSMinY(base) == NSMinY(ours.rectValue)) {
-        // Same top edge as ours but another size: the frame was derived from
-        // our shifted one (a resize), so undo our shift before shifting again.
-        base.origin.y -= lastDelta;
-        base.size.height += lastDelta;
+    } else if (ours && last && !NSEqualRects(last.rectValue, NSZeroRect) && NSEqualPoints(base.origin, ours.rectValue.origin)) {
+        // Same corner as ours but another size: the frame was derived from
+        // our inset one (a resize), so undo our insets before applying them again.
+        NSRect was = last.rectValue; // x = left, y = top, width = right
+        base.origin.x -= was.origin.x;
+        base.origin.y -= was.origin.y;
+        base.size.width += was.origin.x + was.size.width;
+        base.size.height += was.origin.y;
     }
     NSRect want = base;
-    want.origin.y += delta;
-    want.size.height = MAX(0, want.size.height - delta);
-    objc_setAssociatedObject(view, &kShiftTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, &kShiftOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, &kShiftDelta, @(delta), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    want.origin.x += left;
+    want.origin.y += top;
+    want.size.width = MAX(0, want.size.width - left - right);
+    want.size.height = MAX(0, want.size.height - top);
+    objc_setAssociatedObject(view, &kInsetTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kInsetOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kInsetLast, [NSValue valueWithRect:NSMakeRect(left, top, right, 0)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!NSEqualRects(view.frame, want)) view.frame = want;
 }
+
+void ALShiftTop(NSView *view, CGFloat delta) { ALInsetFrame(view, delta, 0, 0); }
 
 static NSMutableSet<NSString *> *gInstalled;
 

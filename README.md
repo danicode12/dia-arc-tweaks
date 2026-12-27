@@ -4,7 +4,7 @@ Small, strict tweaks that make the Dia browser look and behave like Arc.
 
 Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon, macOS 14 or later, Dia 1.63.0 tested.
 
-**Status: the installer, the safety core and six tweaks work in an isolated test copy of Dia 1.63.0. Nobody has installed it over an everyday Dia yet.** See `docs/PLAN.md`.
+**Status: the installer, the safety core and eight tweaks work in an isolated test copy of Dia 1.63.0. Nobody has installed it over an everyday Dia yet.** See `docs/PLAN.md`.
 
 ## What it does
 
@@ -12,9 +12,11 @@ Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon,
 
 | Tweak | What it changes |
 |---|---|
-| `sidebarAddress` | The page address sits in a rounded box at the top of the sidebar; Dia's toolbar is tucked away so the page fills its card. Click the box for the command bar; right-click it for Back, Forward, Reload, Copy URL and Show Toolbar |
-| `commandBarCenter` | The command bar (⌘L) opens in the middle of the window, 765 points wide. `sidebarAddress` only tucks the toolbar away while this is on |
-| `plainCommandBar` | The floating command bar is a text field and suggestions only: no "Add tabs or files", microphone or Go row |
+| `sidebarAddress` | The site's address sits in a rounded box at the top of the sidebar, at Arc's size and position; Dia's toolbar is tucked away so the page fills its card. Click the box for the command bar; right-click it for Back, Forward, Reload, Copy URL and Show Toolbar |
+| `sidebarNavButtons` | Back, Forward and Reload at the top right of the sidebar. They replace Dia's profile badge and "Recent tabs" button there |
+| `sidebarMetrics` | Arc's sizes in the sidebar: favourite tiles 47 points high with 8 point gaps, tab highlights 35 points high |
+| `commandBarCenter` | The command bar (⌘L) opens centred over the page area, 765 points wide, corner radius 12. `sidebarAddress` only tucks the toolbar away while this is on |
+| `plainCommandBar` | The floating command bar is shaped like Arc's: a 63.5 point input area with 18 point text and "Search or Enter URL…", a hairline, 50 point rows, and no "Add tabs or files", microphone or Go row |
 | `newTabCommandBar` | New Tab (⌘T, the menu item, the sidebar's New button, a double-click on empty sidebar space) opens the command bar over the page. Your pick opens in a new tab; Escape creates nothing |
 | `sidebarDoubleClick` | Double-clicking empty sidebar space opens the command bar for the current tab. Only needed if `newTabCommandBar` is off |
 | `pageCard` | Arc's page margins (10 points) and corner radius (6) |

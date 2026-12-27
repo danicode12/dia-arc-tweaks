@@ -63,4 +63,7 @@ BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle);
 // Pass 0 to give the view back the frame Dia last assigned.
 void ALShiftTop(NSView *view, CGFloat delta);
 
+// The same, with the left and right edges moved inwards as well.
+void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right);
+
 NS_ASSUME_NONNULL_END
