@@ -7,6 +7,7 @@
 //   dump               write the view tree of every window to tree.txt
 //   snap               write win-<n>.png for every visible window
 //   action <selector>  send an action down the responder chain
+//   menu               write the main menu with each item's action selector to menu.txt
 //   classes <text>     list loaded Objective-C classes whose name contains text
 //   methods <class>    list a class's instance methods and ivars
 // After each batch it writes the batch number to ack.
@@ -124,6 +125,24 @@ static void Methods(NSString *className) {
             encoding:NSUTF8StringEncoding error:nil];
 }
 
+static void DumpMenu(NSMenu *menu, int depth, NSMutableString *out) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.isSeparatorItem) continue;
+        [out appendFormat:@"%*s%@  action=%@ target=%@ key=%@ mods=%lx%@\n", depth * 2, "", item.title,
+         item.action ? NSStringFromSelector(item.action) : @"-",
+         item.target ? NSStringFromClass([item.target class]) : @"nil", item.keyEquivalent,
+         (unsigned long)item.keyEquivalentModifierMask, item.hidden ? @" HIDDEN" : @""];
+        if (item.submenu) DumpMenu(item.submenu, depth + 1, out);
+    }
+}
+
+static void Menu(void) {
+    NSMutableString *out = [NSMutableString string];
+    DumpMenu(NSApp.mainMenu, 0, out);
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"menu.txt"] atomically:YES
+            encoding:NSUTF8StringEncoding error:nil];
+}
+
 static void Poll(void) {
     NSString *path = [gDir stringByAppendingPathComponent:@"cmd"];
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -139,6 +158,7 @@ static void Poll(void) {
             if ([verb isEqualToString:@"dump"]) Dump();
             else if ([verb isEqualToString:@"snap"]) Snap();
             else if ([verb isEqualToString:@"action"]) [NSApp sendAction:NSSelectorFromString(arg) to:nil from:nil];
+            else if ([verb isEqualToString:@"menu"]) Menu();
             else if ([verb isEqualToString:@"classes"]) Classes(arg);
             else if ([verb isEqualToString:@"methods"]) Methods(arg);
         } @catch (NSException *e) {
