@@ -87,7 +87,10 @@ is_patched() { # <app>: a Dia that arclook patched (the add-on is inside and it 
   [[ $(/usr/bin/codesign -dvv "$1" 2>&1) == *"Signature=adhoc"* ]]
 }
 dia_running() { # any process whose executable is inside the installed bundle
-  /bin/ps -axo command= | /usr/bin/grep -qF -- "$ARCLOOK_APP/Contents/"
+  # The list is taken first and searched inside this shell: a search program in
+  # the same pipeline would carry the path on its own command line and find itself.
+  local procs; procs=$(/bin/ps -axo command=) || die "could not list running programs"
+  [[ $procs == *"$ARCLOOK_APP/Contents/"* ]]
 }
 app_version() { /usr/bin/plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" 2>/dev/null || print '?'; }
 app_build() { /usr/bin/plutil -extract CFBundleVersion raw "$1/Contents/Info.plist" 2>/dev/null || print '?'; }
