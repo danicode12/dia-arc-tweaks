@@ -50,10 +50,11 @@ int main(int argc, char **argv) {
     uint64_t first_content = UINT64_MAX;
     uint32_t offset = 0;
     for (uint32_t i = 0; i < header.ncmds; i++) {
-        if (offset + sizeof(struct load_command) > header.sizeofcmds) die("malformed load commands");
+        // Written as subtractions so nothing can wrap around.
+        if (header.sizeofcmds - offset < sizeof(struct load_command)) die("malformed load commands");
         struct load_command *lc = (struct load_command *)(cmds + offset);
         if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize % 8 != 0 ||
-            offset + lc->cmdsize > header.sizeofcmds)
+            lc->cmdsize > header.sizeofcmds - offset)
             die("malformed load command size");
 
         if (lc->cmd == LC_SEGMENT_64) {
@@ -72,7 +73,7 @@ int main(int argc, char **argv) {
                    lc->cmd == LC_REEXPORT_DYLIB || lc->cmd == LC_LAZY_LOAD_DYLIB) {
             struct dylib_command *dc = (struct dylib_command *)lc;
             uint32_t name_off = dc->dylib.name.offset;
-            if (name_off >= lc->cmdsize) die("malformed dylib command");
+            if (name_off < sizeof(struct dylib_command) || name_off >= lc->cmdsize) die("malformed dylib command");
             size_t max = lc->cmdsize - name_off;
             const char *existing = (const char *)lc + name_off;
             if (strnlen(existing, max) == name_len && memcmp(existing, dylib, name_len) == 0)

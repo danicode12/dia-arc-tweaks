@@ -28,7 +28,10 @@ static void HandleBackgroundDoubleClick(id self, SEL _cmd, id recognizer) {
     @try {
         // Dia builds its menu items as callbacks with no selector of their own,
         // so the title is the only way to name this one.
-        NSMenuItem *item = FindItem(NSApp.mainMenu, @"Open Command Bar");
+        // Only the File menu is searched, so a page or tab that happens to be
+        // titled the same in another menu can never be picked instead.
+        NSMenu *fileMenu = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+        NSMenuItem *item = fileMenu ? FindItem(fileMenu, @"Open Command Bar") : nil;
         if (item && item.enabled && [NSApp sendAction:item.action to:item.target from:item]) return;
     } @catch (NSException *exception) {
         ALLog(@"sidebarDoubleClick: %@", exception.reason);

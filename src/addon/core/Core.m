@@ -1,17 +1,22 @@
 // ArcLook core: decides which tweaks run, and keeps a broken tweak from
 // taking Dia down with it.
 //
-// Order of events when Dia loads this add-on (before Dia's own main):
-//   1. Wrong host process, paused, or safe mode  -> do nothing.
-//   2. Self-test requested (ARCLOOK_SELFTEST)     -> report and exit.
-//   3. Crash-loop bookkeeping.
-//   4. For each tweak that is switched on: check its requirements against
+// Order of events when Dia loads this add-on (before Dia's main() runs):
+//   1. Wrong host process                         -> do nothing.
+//   2. Self-test requested by `arclook apply`     -> report and exit.
+//   3. Paused, or no tweak switched on            -> do nothing.
+//   4. Crash-loop bookkeeping; in safe mode       -> do nothing.
+//   5. For each tweak that is switched on: check its requirements against
 //      this Dia; install it only if every one is met.
 #import "ArcLook.h"
 #import <mach-o/getsect.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
 #import <os/log.h>
+#import <fcntl.h>
+#import <signal.h>
+
+_Static_assert(sizeof(ALTweak) % _Alignof(ALTweak) == 0, "ALTweak entries must pack without padding");
 
 #ifndef ARCLOOK_BUILD_ID
 #define ARCLOOK_BUILD_ID "dev"
@@ -42,14 +47,14 @@ BOOL ALHook(Class cls, SEL sel, IMP replacement, IMP *original) {
     Method method = class_getInstanceMethod(cls, sel);
     if (!method) return NO;
     const char *types = method_getTypeEncoding(method);
+    // The previous implementation is stored before the replacement goes live,
+    // so the replacement can never run with nothing to call.
+    *original = method_getImplementation(method);
+    if (!*original) return NO;
     // Add an override if the method is inherited, so the superclass is untouched.
-    if (class_addMethod(cls, sel, replacement, types)) {
-        *original = method_getImplementation(method);
-        return YES;
-    }
-    Method own = class_getInstanceMethod(cls, sel);
-    *original = method_setImplementation(own, replacement);
-    return *original != NULL;
+    if (class_addMethod(cls, sel, replacement, types)) return YES;
+    method_setImplementation(class_getInstanceMethod(cls, sel), replacement);
+    return YES;
 }
 
 NSView *ALFindSubview(NSView *root, Class cls) {
@@ -67,7 +72,8 @@ NSView *ALFindSubview(NSView *root, Class cls) {
 static const ALTweak *Tweaks(unsigned long *count) {
     unsigned long size = 0;
     const ALTweak *table = (const ALTweak *)getsectiondata((const struct mach_header_64 *)&__dso_handle, "__DATA", "__arclook", &size);
-    *count = table ? size / sizeof(ALTweak) : 0;
+    if (!table || size % sizeof(ALTweak) != 0) { *count = 0; return NULL; } // unknown layout: run nothing
+    *count = size / sizeof(ALTweak);
     return table;
 }
 
@@ -125,8 +131,36 @@ static NSString *RunIdentity(void) {
     return [NSString stringWithFormat:@"%s/%@", ARCLOOK_BUILD_ID, diaBuild];
 }
 
+static char gLaunchingPath[PATH_MAX]; // set only while this process owns the launch record
+
+static void ClearLaunchRecord(void) {
+    if (gLaunchingPath[0]) unlink(gLaunchingPath);
+}
+
+// The launch record is "identity\npid". Returns the pid if the record exists.
+static pid_t ReadLaunchRecord(NSString *path, NSString **identity) {
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    if (lines.count < 2) return 0;
+    *identity = lines[0];
+    return (pid_t)lines[1].intValue;
+}
+
+static BOOL IsAlive(pid_t pid) {
+    return pid > 0 && pid != getpid() && (kill(pid, 0) == 0 || errno == EPERM);
+}
+
+// Removes a launch record left by a process that is gone. Called when no tweak
+// is switched on, so an old record cannot count against a later launch.
+static void DropStaleLaunchRecord(void) {
+    NSString *path = [StateDirectory() stringByAppendingPathComponent:@"launching"];
+    NSString *identity = nil;
+    pid_t pid = ReadLaunchRecord(path, &identity);
+    if (pid && !IsAlive(pid)) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+}
+
 // Returns YES if tweaks may run. Records this launch as "in progress"; the
-// record is cleared once Dia has stayed up for kHealthyAfter seconds or quits
+// record is cleared once Dia has stayed up for kHealthyAfter seconds or exits
 // normally. A launch whose record was never cleared counts as a strike.
 static BOOL CrashGuardAllowsTweaks(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -142,9 +176,18 @@ static BOOL CrashGuardAllowsTweaks(void) {
     NSDictionary *record = [NSDictionary dictionaryWithContentsOfFile:strikesPath];
     NSInteger strikes = [record[@"identity"] isEqual:identity] ? [record[@"count"] integerValue] : 0;
 
-    NSString *unfinished = [NSString stringWithContentsOfFile:launchingPath encoding:NSUTF8StringEncoding error:nil];
-    if ([unfinished isEqualToString:identity]) strikes++;
-    [@{@"identity": identity, @"count": @(strikes)} writeToFile:strikesPath atomically:YES];
+    NSString *previousIdentity = nil;
+    pid_t previousPid = ReadLaunchRecord(launchingPath, &previousIdentity);
+    if (IsAlive(previousPid)) {
+        // Another Dia is still starting up and owns the record. This is a second
+        // instance, not a crash: run tweaks unless already in safe mode, and
+        // leave the bookkeeping to the first.
+        return strikes < kStrikeLimit;
+    }
+    if (previousPid && [previousIdentity isEqualToString:identity]) {
+        strikes++;
+        [@{@"identity": identity, @"count": @(strikes)} writeToFile:strikesPath atomically:YES];
+    }
 
     if (strikes >= kStrikeLimit) {
         [fm removeItemAtPath:launchingPath error:nil];
@@ -152,16 +195,20 @@ static BOOL CrashGuardAllowsTweaks(void) {
         return NO;
     }
 
-    if (![identity writeToFile:launchingPath atomically:YES encoding:NSUTF8StringEncoding error:nil]) return NO;
+    NSString *mine = [NSString stringWithFormat:@"%@\n%d\n", identity, getpid()];
+    if (![mine writeToFile:launchingPath atomically:YES encoding:NSUTF8StringEncoding error:nil]) return NO;
+    strlcpy(gLaunchingPath, launchingPath.fileSystemRepresentation, sizeof gLaunchingPath);
 
-    void (^markHealthy)(void) = ^{
-        [fm removeItemAtPath:launchingPath error:nil];
+    // Healthy: stayed up long enough. Clear the record and the strike count.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kHealthyAfter * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ClearLaunchRecord();
+        gLaunchingPath[0] = 0;
         [fm removeItemAtPath:strikesPath error:nil];
-    };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kHealthyAfter * NSEC_PER_SEC)), dispatch_get_main_queue(), markHealthy);
-    // A normal quit before the timer is not a crash.
+    });
+    // A normal exit before the timer is not a crash, however Dia chooses to exit.
+    atexit(ClearLaunchRecord);
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification object:nil queue:nil
-                                                usingBlock:^(NSNotification *note) { [fm removeItemAtPath:launchingPath error:nil]; }];
+                                                usingBlock:^(NSNotification *note) { ClearLaunchRecord(); }];
     return YES;
 }
 
@@ -180,7 +227,14 @@ static void RunSelfTestAndExit(const char *path) {
         else [out appendFormat:@"ok %s\n", table[i].key];
     }
     [out appendFormat:@"arclook-selftest done build=%s tweaks=%lu\n", ARCLOOK_BUILD_ID, count];
-    [out writeToFile:@(path) atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    // Only ever a new file, never following a link, so this cannot be pointed
+    // at something that already exists.
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd >= 0) {
+        NSData *data = [out dataUsingEncoding:NSUTF8StringEncoding];
+        (void)write(fd, data.bytes, data.length);
+        close(fd);
+    }
     exit(0);
 }
 
@@ -190,8 +244,11 @@ __attribute__((constructor)) static void ArcLookStart(void) {
     @autoreleasepool {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:kHostBundleID]) return;
 
+        // Honoured only for a report inside one of arclook's own trial folders.
         const char *selfTest = getenv("ARCLOOK_SELFTEST");
-        if (selfTest && selfTest[0]) RunSelfTestAndExit(selfTest);
+        if (selfTest && selfTest[0] == '/' &&
+            [@(selfTest).stringByDeletingLastPathComponent.lastPathComponent hasPrefix:@"trial."])
+            RunSelfTestAndExit(selfTest);
 
         if ([Settings() boolForKey:@"paused"]) { ALLog(@"paused; tweaks are off"); return; }
 
@@ -199,13 +256,17 @@ __attribute__((constructor)) static void ArcLookStart(void) {
         const ALTweak *table = Tweaks(&count);
         BOOL anyOn = NO;
         for (unsigned long i = 0; i < count; i++) anyOn = anyOn || IsSwitchedOn(&table[i]);
-        if (!anyOn) return; // nothing switched on: leave Dia exactly as it is
+        if (!anyOn) { DropStaleLaunchRecord(); return; } // nothing switched on: leave Dia exactly as it is
 
         if (!CrashGuardAllowsTweaks()) return;
 
         for (unsigned long i = 0; i < count; i++) {
             const ALTweak *tweak = &table[i];
             if (!IsSwitchedOn(tweak)) continue;
+            if (strcmp(tweak->key, "paused") == 0) continue; // reserved settings key
+            BOOL duplicate = NO;
+            for (unsigned long j = 0; j < i; j++) duplicate = duplicate || strcmp(table[j].key, tweak->key) == 0;
+            if (duplicate) { ALLog(@"%s is declared twice; the second is ignored", tweak->key); continue; }
             NSString *unmet = UnmetRequirement(tweak);
             if (unmet) { ALLog(@"%s is off: %@ in this Dia", tweak->key, unmet); continue; }
             BOOL installed = NO;

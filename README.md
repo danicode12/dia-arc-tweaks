@@ -38,7 +38,7 @@ You need Apple's developer tools: `xcode-select --install`.
 ```sh
 git clone <this repository> ~/dia-arc-tweaks
 cd ~/dia-arc-tweaks
-tests/run.sh          # optional, about 3 minutes: 43 checks on copies of Dia, never your real one
+tests/run.sh          # optional, about 4 minutes: 60 checks on copies of Dia, never your real one
 # quit Dia, then:
 bin/arclook apply
 bin/arclook list

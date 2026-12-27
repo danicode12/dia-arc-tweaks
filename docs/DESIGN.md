@@ -18,7 +18,7 @@ Dia also notices. It shows a "Dia has been modified" notice with a "Don't show t
 |---|---|---|
 | Hardened runtime on the patched Dia | Off | **On** (tested) |
 | Where the add-on lives | A user-writable folder outside the app | **Inside the app bundle, under its seal** (tested) |
-| What the patched Dia will load | Anything at that path | **Only macOS, The Browser Company's code, and one exact build of our add-on**, enforced by the kernel (tested: swapped, modified and injected libraries are all refused) |
+| What the patched Dia will load | Anything at that path | **Only macOS, code signed with The Browser Company's Developer ID, and one exact build of our add-on**, enforced by the kernel (tested: swapped, modified and injected libraries are all refused) |
 | Signing key | A 20-year self-signed key left in the login keychain, usable by any process | **None. Ad-hoc signature; no key or certificate is ever created** (tested) |
 | Add-on updates | Prebuilt downloads, installed on quit by default | **Built from source on your Mac. No downloads, no network code at all** |
 | Tweaks from outside | Compiles and loads any file dropped in a folder, at every launch | **Only tweaks in this repository, compiled into the one pinned add-on** |
@@ -46,20 +46,20 @@ The price of having no signing key: the patched Dia's identity changes with ever
 
 `arclook apply` does this, in order:
 
-1. Refuses to run as root, or while Dia is open.
+1. Refuses to run as root, while Dia is open, or while another `arclook` is running (tested with two real runs). The compiler and signer run with a clean environment.
 2. Checks what is installed. A genuine Dia is copied to `~/Library/Application Support/ArcLook/pristine.noindex/`. An already-patched Dia is rebuilt from that saved copy. Anything else is refused.
-3. Verifies the saved copy: Apple-issued chain, bundle id `company.thebrowser.dia`, team `S6N382Y83G`, seal intact including nested code.
+3. Verifies the saved copy: Apple's Developer ID chain, bundle id `company.thebrowser.dia`, team `S6N382Y83G`, seal intact including nested code. The working clone is verified again before it is patched.
 4. Clones it (copy-on-write, so it is fast and takes almost no space).
 5. Compiles the add-on from `src/addon/core` and `tweaks/` into `Contents/Frameworks/ArcLook.dylib` and signs it ad hoc.
 6. Adds one weak load command to `Contents/MacOS/Dia`. "Weak" means Dia still opens if the add-on is refused.
 7. Re-signs the outer bundle only: ad hoc, hardened runtime on, four entitlements (camera, microphone, location, and the one that lets a team-less app load a library), and a library load constraint naming the add-on's code hash. Every helper process inside keeps The Browser Company's signature, sandbox and hardened runtime untouched.
 8. Checks the result: seal verifies, hardened runtime is on, the constraint is present.
-9. Trial: loads the patched build once in a throwaway home folder. The add-on checks every tweak's requirements, writes a report and exits before any of Dia's own code runs. If the add-on did not load, nothing is installed.
+9. Trial: loads the patched build once in a throwaway home folder. The add-on checks every tweak's requirements, writes a report and exits before Dia's `main()` runs. If the add-on did not load, or is not the build just compiled, nothing is installed. (The success path is tested on every apply; the failure path is not covered by an automated test.)
 10. Swaps the new bundle over the old one in a single atomic step.
 
 Compared with the genuine app, exactly three things differ: the main executable (one load command), the bundle's signature, and the added add-on file. (tested)
 
-`arclook restore` verifies the saved copy and swaps it back. The result is byte-identical to the genuine app (tested). `--purge` also removes arclook's folder and settings.
+`arclook restore` verifies the saved copy and swaps it back. It only ever replaces a Dia that arclook patched, and only with the same build; anything else is refused (tested). The result is byte-identical to the genuine app (tested). `--purge` also removes arclook's folder and settings.
 
 ## The add-on
 
@@ -82,3 +82,10 @@ Dia's updater (Sparkle) is left exactly as shipped. When Dia updates itself, the
 4. **Sparkle on a patched Dia**, as above.
 
 All four are answered by the first real install, which waits for the owner.
+
+## Review
+
+An independent review of the installer and add-on core is in `research/06-code-review.md`. All ten defects it found are fixed, and the tests now cover each one that can be tested without a real install. Two things it raised are accepted rather than fixed:
+
+- Setting `ARCLOOK_SELFTEST` to a path inside a folder named `trial.*` still makes a patched Dia exit at launch. Only software already running as you can do that, and it gains nothing else.
+- Other software running as you can change files in arclook's own folder between its checks and the final swap. That is the same position it is in with any app you own.
