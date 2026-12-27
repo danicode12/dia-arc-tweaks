@@ -18,7 +18,7 @@ Status values: `wanted` → `researched` → `written` (code exists, passes the 
 
 ## Not checked yet
 
-- Light appearance, full screen, more than one window, incognito windows, pinned tabs and folders.
+- Incognito windows, pinned tabs and folders, dragging a window between screens. (Light and dark appearance, full screen, a second window, split view, auto-hidden sidebar and horizontal tabs were checked.)
 - Sites that show an info bar or a permission prompt while the toolbar is tucked away (the prompt hangs from the toolbar; use Show Toolbar if one seems missing).
 - Extensions' toolbar buttons and the downloads button live in the toolbar: Show Toolbar brings them back.
 - Dragging or resizing the command bar by hand.

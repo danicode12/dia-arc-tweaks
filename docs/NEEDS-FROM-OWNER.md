@@ -11,6 +11,7 @@ Things only the owner can do or decide. Work continues without them; each entry 
 | 5 | Your friend's GitHub username, or invite them yourself | The repository is private at github.com/danicode12/dia-arc-tweaks. They need access to clone it. Best sent after the visual tweaks exist | Sharing only | open |
 | 6 | Optional tidy-up: delete the `com.dia.instance.*.plist` files in `~/Library/Preferences` | Each isolated test copy of Dia leaves one small settings file there (Dia names them after the test folder). They are not used by your real Dia and are harmless | Nothing | open |
 | 7 | Look at the dev copy with all tweaks on and say what feels wrong | `scripts/dev.sh run all` opens it. Everything so far was checked by screenshot and test clicks, not by a person using it | Polish | open |
+| 8 | Confirm two exceptions to "tweaks never read anything" | To show the address in the sidebar, `sidebarAddress` reads the address Dia already shows in its toolbar. To open your pick in a new tab, `newTabCommandBar` takes the one address Dia is about to load from the command bar and hands it straight back to Dia. Neither is stored, logged or sent anywhere. If you would rather not have either, leave that tweak off | Nothing | open |
 
 ## Switching over (item 2)
 

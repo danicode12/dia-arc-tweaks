@@ -6,6 +6,8 @@
 // window. Whenever Dia gives that panel a frame, the frame's left edge, width
 // and top edge are replaced; Dia still decides the height.
 //
+// Known limit: the bar cannot be dragged or resized by hand while this is on.
+//
 // Touches: the frame of one panel view. Reads nothing. No network.
 #import "ArcLook.h"
 
@@ -26,6 +28,8 @@ static NSRect Centred(NSView *panel, NSRect frame) {
     CGFloat width = MIN(kBarWidth, room - 2 * kSideRoom) + 2 * kPanelMargin;
     if (width < 300 || height < 200) return frame;
     CGFloat top = round(height * kTopFraction) - kPanelMargin;
+    // In a short window a long list of suggestions must not run off the bottom.
+    top = MAX(0, MIN(top, height - NSHeight(frame)));
     frame.size.width = width;
     frame.origin.x = round((room - width) / 2);
     frame.origin.y = holder.isFlipped ? top : height - top - NSHeight(frame);
@@ -47,6 +51,7 @@ static const ALRequirement kNeeds[] = {
     {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "setFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"},
     {"_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView", "viewDidMoveToSuperview", "v16@0:8"},
     {"BoostCommandBar.RootView", NULL, NULL},
+    {"Window.PlatformWindow", NULL, NULL},
 };
 
 static BOOL Install(void) {

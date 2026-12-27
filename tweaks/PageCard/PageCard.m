@@ -6,21 +6,30 @@
 // pulled in by 5 more points on three sides. After Dia styles the pane, any
 // corner radius above 6 on its direct layers is lowered to 6.
 //
-// Touches: the frame and corner radius of the page pane's frame view.
+// Touches: the frame of the page pane's frame view and the corner radius of
+// the layers directly inside it.
 // Reads nothing. No network.
 #import "ArcLook.h"
+#import <objc/runtime.h>
 
 static const char *kFrameClass = "_TtCC15TabPresentation27TabPaneLayoutViewController13PaneFrameView";
 static const CGFloat kExtraInset = 5, kRadius = 6;
 
 static IMP gSetFrame, gLayout;
 
+static char kOursKey;
+
 static void SetFrame(NSView *self, SEL _cmd, NSRect frame) {
+    NSValue *ours = objc_getAssociatedObject(self, &kOursKey);
+    // A frame equal to the one we last set is Dia writing the current frame
+    // back (read, modify nothing, write): it is already inset.
+    BOOL already = ours && NSEqualRects(ours.rectValue, frame);
     // Only for a pane in a browser window, and only if it stays a sensible size.
-    if (frame.size.width > 200 && frame.size.height > 200 && self.superview.isFlipped) {
+    if (!already && frame.size.width > 200 && frame.size.height > 200 && self.superview.isFlipped) {
         frame.origin.y += kExtraInset;
         frame.size.height -= 2 * kExtraInset;
         frame.size.width -= kExtraInset;
+        objc_setAssociatedObject(self, &kOursKey, [NSValue valueWithRect:frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     ((void (*)(id, SEL, NSRect))gSetFrame)(self, _cmd, frame);
 }

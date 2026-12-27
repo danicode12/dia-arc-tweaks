@@ -10,14 +10,24 @@
 //    toolbar, so the toolbar sits just above the visible card and the page
 //    fills the card. The toolbar is never hidden, removed or resized, and it
 //    comes back with "Show Toolbar".
-//  - The toolbar is only tucked away in a window where the box is on screen,
-//    so there is always an address to look at, and only while the "centred
+//  - The toolbar is only tucked away in a window whose sidebar holds the box
+//    and where the box has found an address field to show (with split panes,
+//    the focused pane's), and only while the "centred
 //    command bar" tweak is active, because Dia otherwise opens its command
 //    bar hanging from the toolbar. Without that tweak you get the box and
 //    keep the toolbar.
 //
+// Known limits: anything Dia hangs from a toolbar button (a site's camera or
+// microphone prompt, extension buttons, downloads) is out of sight while the
+// toolbar is tucked away; "Show Toolbar" brings it back. With the sidebar
+// auto-hidden, the address is in the sidebar when you hover it out, as in Arc.
+//
+// Adds: one view of our own (the box) to the sidebar, one observer for window
+// updates and one for the address field's text.
 // Touches: the frames of the sidebar's tab area and of the page pane; the
-// main menu (to trigger Dia's own items).
+// main menu (to trigger Dia's own "Open Command Bar" and "Refresh"); Dia's
+// own actions navigateTabBack:, navigateTabForward: and copyCurrentURL:,
+// sent the way a menu would (nothing happens if Dia no longer has them).
 // Reads: the text Dia itself shows in its toolbar address field (the current
 // page's address), only to display it in the box. It is not stored, logged or
 // sent anywhere. No network.
@@ -54,6 +64,7 @@ static void RelayoutPanes(NSWindow *window) {
 @property (nonatomic) NSTextField *label;
 @property (nonatomic, weak) NSTextView *source; // Dia's toolbar address field
 @property (nonatomic) id observer;
+@property (nonatomic, weak) NSResponder *lastFocus;
 @property (nonatomic) NSTimeInterval lastSearch;
 @property (nonatomic) BOOL hovered, pressed, onScreen;
 @end
@@ -114,18 +125,39 @@ static void RelayoutPanes(NSWindow *window) {
     NSWindow *window = self.window;
     if (!window) return;
     NSTextView *source = self.source;
-    if (!source || source.window != window) {
+    NSResponder *focus = window.firstResponder;
+    BOOL focusMoved = focus != self.lastFocus; // another split pane may now be the active one
+    self.lastFocus = focus;
+    if (!source || source.window != window || focusMoved) {
         NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-        if (now - self.lastSearch < 0.5) return;
+        if (!focusMoved && now - self.lastSearch < 0.5) return;
         self.lastSearch = now;
-        Class fieldClass = ALClass("NavigationBar.TextView");
-        NSView *root = window.contentView.superview ?: window.contentView;
-        NSView *found = (fieldClass && root) ? ALFindSubview(root, fieldClass) : nil;
-        source = [found isKindOfClass:NSTextView.class] ? (NSTextView *)found : nil;
+        NSTextView *before = source;
+        source = [self addressFieldIn:window];
         self.source = source;
-        [self watch:source];
+        if (source != before) [self watch:source];
+        if ((source != nil) != (before != nil)) RelayoutPanes(window); // the toolbar follows the box
     }
     [self showText:source.string ?: @""];
+}
+
+// Dia's toolbar address field in this window. With split panes there is one
+// per pane: the pane that has keyboard focus wins, else the first.
+- (NSTextView *)addressFieldIn:(NSWindow *)window {
+    Class fieldClass = ALClass("NavigationBar.TextView"), paneClass = ALClass("ContentPane.ContentPaneView");
+    NSView *root = window.contentView.superview ?: window.contentView;
+    if (!fieldClass || !paneClass || !root) return nil;
+    NSMutableArray<NSView *> *panes = [NSMutableArray array];
+    CollectSubviews(root, paneClass, panes);
+    NSResponder *focus = window.firstResponder;
+    NSView *first = nil;
+    for (NSView *pane in panes) {
+        NSView *field = ALFindSubview(pane, fieldClass);
+        if (![field isKindOfClass:NSTextView.class]) continue;
+        if (!first) first = field;
+        if ([focus isKindOfClass:NSView.class] && [(NSView *)focus isDescendantOf:pane]) return (NSTextView *)field;
+    }
+    return (NSTextView *)first;
 }
 
 // Dia changes the field's text when a page loads, which can happen with no
@@ -195,28 +227,37 @@ static void RelayoutPanes(NSWindow *window) {
 static BOOL WindowHasBox(NSWindow *window) {
     if (!window) return NO;
     for (NSView *box in gBoxes) {
-        if (box.window == window && ((ALAddressBox *)box).onScreen) return YES;
+        // The box counts only while it is showing an address field's text.
+        if (box.window == window && ((ALAddressBox *)box).onScreen && ((ALAddressBox *)box).source) return YES;
     }
     return NO;
 }
 
 static void ArrangeSidebar(NSView *container) {
     if (!container.isFlipped) return; // not the layout this was written for
-    Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), contentClass = ALClass("ARCUI.FlippedView");
+    Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), edgeClass = ALClass("TabSidebar.SidebarResizeRegionView");
+    if (!headerClass || !edgeClass) return;
+    ALAddressBox *box = objc_getAssociatedObject(container, &kBoxKey);
     NSView *header = nil, *content = nil;
     for (NSView *sub in container.subviews) {
-        if (!header && [sub isKindOfClass:headerClass]) header = sub;
-        else if (!content && sub.class == contentClass) content = sub;
+        if (sub == box || [sub isKindOfClass:edgeClass]) continue;
+        if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
+        // The tab area is the one remaining child (its class differs between
+        // ordinary and incognito windows). Two candidates: not a layout we know.
+        if (content) return;
+        content = sub;
     }
+    // It must be the full-width block under the header.
+    if (header && content && (NSMinY(content.frame) < NSMaxY(header.frame) - 0.5 ||
+                              NSWidth(content.frame) != NSWidth(container.bounds))) return;
     if (!header || !content) return;
 
-    ALAddressBox *box = objc_getAssociatedObject(container, &kBoxKey);
     if (!box) {
         box = [[ALAddressBox alloc] initWithFrame:NSZeroRect];
         objc_setAssociatedObject(container, &kBoxKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [container addSubview:box];
         [gBoxes addObject:box];
     }
+    if (box.superview != container) [container addSubview:box];
     CGFloat width = NSWidth(container.bounds);
     BOOL show = width >= kMinSidebarWidth && !header.hidden;
     box.hidden = !show;
@@ -253,7 +294,7 @@ static void ArrangePane(NSView *pane) {
     // Dia hangs its command bar from the toolbar's address field, so with the
     // toolbar tucked away the bar would open off the top of the window. The
     // toolbar therefore stays unless the centred command bar tweak is active.
-    BOOL tuck = toolbar && !gToolbarShown && WindowHasBox(pane.window) && NSMinY(toolbar.frame) == 0 &&
+    BOOL tuck = toolbar && !toolbar.hidden && !gToolbarShown && WindowHasBox(pane.window) && NSMinY(toolbar.frame) == 0 &&
                 holder.layer.masksToBounds && ALTweakInstalled("commandBarCenter");
     // The whole pane slides up by the toolbar's height, so the toolbar sits
     // just above the visible card and Dia's own layout fills the card with
@@ -261,9 +302,30 @@ static void ArrangePane(NSView *pane) {
     ALShiftTop(pane, tuck ? -NSHeight(toolbar.frame) : 0);
 }
 
+// A pane is laid out when a tab is opened or switched to, which can happen
+// with no click or key press, so that is also a moment to re-read the address.
+static void RefreshBoxesSoon(NSWindow *window) {
+    static BOOL pending;
+    if (pending || !window) return;
+    pending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        pending = NO;
+        @try {
+            for (NSView *box in gBoxes.allObjects) {
+                if (!box.hidden && box.window) {
+                    ((ALAddressBox *)box).lastFocus = nil; // look for the address field again
+                    [(ALAddressBox *)box refresh];
+                }
+            }
+        } @catch (NSException *exception) {
+            ALLog(@"sidebarAddress: %@", exception.reason);
+        }
+    });
+}
+
 static void PaneLayout(NSView *self, SEL _cmd) {
     ((void (*)(id, SEL))gPaneLayout)(self, _cmd);
-    @try { ArrangePane(self); } @catch (NSException *exception) { ALLog(@"sidebarAddress: %@", exception.reason); }
+    @try { ArrangePane(self); RefreshBoxesSoon(self.window); } @catch (NSException *exception) { ALLog(@"sidebarAddress: %@", exception.reason); }
 }
 
 #pragma mark - Install
@@ -271,7 +333,7 @@ static void PaneLayout(NSView *self, SEL _cmd) {
 static const ALRequirement kNeeds[] = {
     {"_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView", "layout", "v16@0:8"},
     {"TabSidebar.SidebarHeaderView", NULL, NULL},
-    {"ARCUI.FlippedView", NULL, NULL},
+    {"TabSidebar.SidebarResizeRegionView", NULL, NULL},
     {"ContentPane.ContentPaneView", "layout", "v16@0:8"},
     {"NavigationBar.NavigationBarView", NULL, NULL},
     {"NavigationBar.TextView", NULL, NULL},

@@ -81,6 +81,7 @@ static NSMenuItem *FindMenuItem(NSMenu *menu, NSString *title) {
 BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle) {
     @try {
         NSMenu *menu = [NSApp.mainMenu itemWithTitle:menuTitle].submenu;
+        [menu update]; // enabled states are only refreshed when a menu is about to show
         NSMenuItem *item = menu ? FindMenuItem(menu, itemTitle) : nil;
         return item && item.enabled && [NSApp sendAction:item.action to:item.target from:item];
     } @catch (NSException *exception) {
@@ -89,21 +90,30 @@ BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle) {
     }
 }
 
-static char kShiftOurs, kShiftTheirs;
+static char kShiftOurs, kShiftTheirs, kShiftDelta;
 
 void ALShiftTop(NSView *view, CGFloat delta) {
     if (!view) return;
     NSValue *ours = objc_getAssociatedObject(view, &kShiftOurs);
     NSValue *theirs = objc_getAssociatedObject(view, &kShiftTheirs);
+    CGFloat lastDelta = [objc_getAssociatedObject(view, &kShiftDelta) doubleValue];
     NSRect base = view.frame;
-    // Still the frame we set last time: Dia has not laid the view out again,
-    // so start from the frame Dia gave it, not from our shifted one.
-    if (ours && theirs && NSEqualRects(ours.rectValue, base)) base = theirs.rectValue;
+    if (ours && theirs && NSEqualRects(ours.rectValue, base)) {
+        // Still the frame we set last time: Dia has not laid the view out
+        // again, so start from the frame Dia gave it.
+        base = theirs.rectValue;
+    } else if (ours && lastDelta != 0 && NSMinY(base) == NSMinY(ours.rectValue)) {
+        // Same top edge as ours but another size: the frame was derived from
+        // our shifted one (a resize), so undo our shift before shifting again.
+        base.origin.y -= lastDelta;
+        base.size.height += lastDelta;
+    }
     NSRect want = base;
     want.origin.y += delta;
     want.size.height = MAX(0, want.size.height - delta);
     objc_setAssociatedObject(view, &kShiftTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(view, &kShiftOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kShiftDelta, @(delta), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!NSEqualRects(view.frame, want)) view.frame = want;
 }
 
