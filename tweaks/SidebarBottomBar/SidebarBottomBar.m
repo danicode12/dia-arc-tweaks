@@ -1,0 +1,199 @@
+// Sidebar bottom bar: three quiet buttons along the bottom of the sidebar,
+// where Arc had its archive button, Space dots and "+".
+//  - Left, an archive box: opens Dia's History (History > Show History…).
+//  - Middle, a dot for the profile: opens Dia's profile switcher
+//    (Window > Open Profile Switcher).
+//  - Right, a plus: a short menu of Dia's own commands (New Tab, New Window,
+//    New Incognito Window, New Profile…).
+// Every button only triggers a command Dia already has in its menu bar.
+//
+// How: after Dia lays out the sidebar, a bar of our own is placed along its
+// bottom edge and the tab area above is made shorter by the bar's height
+// (sidebarAddress does that itself when it is on, since it sizes the same
+// view). In a sidebar too narrow for three buttons the bar is not shown.
+//
+// Adds: one bar view with three buttons to the sidebar.
+// Touches: the height of the sidebar's tab area; the main menu (to trigger
+// the commands above). Reads nothing. No network.
+#import "ArcLook.h"
+#import <objc/runtime.h>
+
+static const char *kContainerClass = "_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView";
+// Arc: icons centred 25 points above the window's bottom edge, the outer two 23 to 25 points in from the sidebar's edges.
+static const CGFloat kCentreAboveBottom = 25, kEdgeInset = 9, kButton = 28, kMinWidth = 150;
+
+static IMP gContainerLayout;
+static char kBarKey;
+
+typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALBottomPlus };
+
+@interface ALBottomButton : NSView
+@property (nonatomic) ALBottomKind kind;
+@property (nonatomic) NSImageView *icon;
+@property (nonatomic) BOOL hovered, pressed;
+@end
+
+@implementation ALBottomButton
+
+- (instancetype)initWithKind:(ALBottomKind)kind {
+    if ((self = [super initWithFrame:NSZeroRect])) {
+        _kind = kind;
+        self.wantsLayer = YES;
+        self.layer.cornerRadius = 6;
+        NSString *symbol = kind == ALBottomArchive ? @"archivebox.fill" : kind == ALBottomProfile ? @"circle.fill" : @"plus";
+        NSString *label = kind == ALBottomArchive ? @"History" : kind == ALBottomProfile ? @"Profiles" : @"New";
+        CGFloat size = kind == ALBottomProfile ? 7 : kind == ALBottomPlus ? 15 : 13;
+        NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
+        image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightMedium]];
+        _icon = [NSImageView imageViewWithImage:image ?: [NSImage new]];
+        _icon.contentTintColor = NSColor.secondaryLabelColor;
+        _icon.imageScaling = NSImageScaleNone;
+        _icon.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [self addSubview:_icon];
+        [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                           options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                                             owner:self userInfo:nil]];
+        self.toolTip = label;
+        self.accessibilityElement = YES;
+        self.accessibilityRole = NSAccessibilityButtonRole;
+        self.accessibilityLabel = label;
+    }
+    return self;
+}
+
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (BOOL)wantsUpdateLayer { return YES; }
+// The button itself takes the click, never the icon inside it.
+- (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
+- (void)layout { [super layout]; self.icon.frame = self.bounds; }
+
+- (void)updateLayer {
+    CGFloat alpha = self.pressed ? 0.16 : self.hovered ? 0.10 : 0;
+    self.layer.backgroundColor = [NSColor.labelColor colorWithAlphaComponent:alpha].CGColor;
+}
+
+- (void)mouseEntered:(NSEvent *)event { self.hovered = YES; self.needsDisplay = YES; }
+- (void)mouseExited:(NSEvent *)event { self.hovered = NO; self.needsDisplay = YES; }
+- (void)mouseDown:(NSEvent *)event { self.pressed = YES; self.needsDisplay = YES; }
+
+- (void)mouseUp:(NSEvent *)event {
+    BOOL inside = NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds);
+    self.pressed = NO;
+    self.needsDisplay = YES;
+    if (inside) [self accessibilityPerformPress];
+}
+
+// Dia's commands act on the window in front; make that this button's window.
+- (void)bringWindowForward {
+    if (self.window && self.window != NSApp.keyWindow) [self.window makeKeyAndOrderFront:nil];
+}
+
+- (BOOL)accessibilityPerformPress {
+    @try {
+        [self bringWindowForward];
+        if (self.kind == ALBottomArchive) return ALSendMenuItem(@"History", @"Show History…");
+        if (self.kind == ALBottomProfile) return ALSendMenuItem(@"Window", @"Open Profile Switcher");
+        NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+        NSArray<NSString *> *titles = @[@"New Tab", @"New Window", @"New Incognito Window", @"New Profile…"];
+        for (NSUInteger i = 0; i < titles.count; i++) {
+            NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(choose:) keyEquivalent:@""];
+            item.target = self;
+            item.tag = (NSInteger)i;
+        }
+        [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(self.bounds) + 4) inView:self];
+        return YES;
+    } @catch (NSException *exception) {
+        ALLog(@"sidebarBottomBar: %@", exception.reason);
+        return NO;
+    }
+}
+
+- (void)choose:(NSMenuItem *)item {
+    @try {
+        [self bringWindowForward];
+        switch (item.tag) {
+            case 0: ALSendMenuItem(@"File", @"New Tab"); break;
+            case 1: ALSendMenuItem(@"File", @"New Window"); break;
+            case 2: ALSendMenuItem(@"File", @"New Incognito Window"); break;
+            case 3: ALSendMenuItem(@"Window", @"New Profile…"); break;
+        }
+    } @catch (NSException *exception) {
+        ALLog(@"sidebarBottomBar: %@", exception.reason);
+    }
+}
+
+@end
+
+@interface ALBottomBar : NSView
+@property (nonatomic) NSArray<ALBottomButton *> *buttons;
+@end
+
+@implementation ALBottomBar
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        _buttons = @[[[ALBottomButton alloc] initWithKind:ALBottomArchive], [[ALBottomButton alloc] initWithKind:ALBottomProfile],
+                     [[ALBottomButton alloc] initWithKind:ALBottomPlus]];
+        for (ALBottomButton *button in _buttons) [self addSubview:button];
+    }
+    return self;
+}
+
+- (BOOL)isFlipped { return YES; }
+
+- (void)layout {
+    [super layout];
+    CGFloat width = NSWidth(self.bounds);
+    CGFloat y = round(NSHeight(self.bounds) - kCentreAboveBottom - kButton / 2);
+    self.buttons[0].frame = NSMakeRect(kEdgeInset, y, kButton, kButton);
+    self.buttons[1].frame = NSMakeRect(round((width - kButton) / 2), y, kButton, kButton);
+    self.buttons[2].frame = NSMakeRect(width - kEdgeInset - kButton, y, kButton, kButton);
+}
+
+@end
+
+static void Arrange(NSView *container) {
+    if (!container.isFlipped) return; // not the layout this was written for
+    Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), edgeClass = ALClass("TabSidebar.SidebarResizeRegionView");
+    if (!headerClass || !edgeClass) return;
+    NSView *header = nil, *content = nil;
+    for (NSView *sub in container.subviews) {
+        if ([sub isKindOfClass:edgeClass] || [NSStringFromClass(sub.class) hasPrefix:@"AL"]) continue;
+        if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
+        if (content) return; // two candidates for the tab area: not a layout we know
+        content = sub;
+    }
+    if (!header || !content) return;
+
+    ALBottomBar *bar = objc_getAssociatedObject(container, &kBarKey);
+    if (!bar) {
+        bar = [[ALBottomBar alloc] initWithFrame:NSZeroRect];
+        objc_setAssociatedObject(container, &kBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (bar.superview != container) [container addSubview:bar];
+    CGFloat width = NSWidth(container.bounds), height = NSHeight(container.bounds);
+    BOOL show = width >= kMinWidth && height > 6 * ALSidebarBottomBarHeight && !header.hidden;
+    bar.hidden = !show;
+    NSRect frame = NSMakeRect(0, height - ALSidebarBottomBarHeight, width, ALSidebarBottomBarHeight);
+    if (show && !NSEqualRects(bar.frame, frame)) bar.frame = frame;
+    // The tab area ends where the bar begins. sidebarAddress sizes the same view and leaves the room itself.
+    if (!ALTweakInstalled("sidebarAddress")) ALInsetFrameEdges(content, 0, 0, ALSidebarBottomBarHeight, 0);
+}
+
+static void ContainerLayout(NSView *self, SEL _cmd) {
+    ((void (*)(id, SEL))gContainerLayout)(self, _cmd);
+    @try { Arrange(self); } @catch (NSException *exception) { ALLog(@"sidebarBottomBar: %@", exception.reason); }
+}
+
+static const ALRequirement kNeeds[] = {
+    {"_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView", "layout", "v16@0:8"},
+    {"TabSidebar.SidebarHeaderView", NULL, NULL},
+    {"TabSidebar.SidebarResizeRegionView", NULL, NULL},
+};
+
+static BOOL Install(void) {
+    return ALHook(ALClass(kContainerClass), @selector(layout), (IMP)ContainerLayout, &gContainerLayout);
+}
+
+AL_TWEAK(sidebarBottomBar, "Sidebar bottom bar", "History, profiles and a New menu along the bottom of the sidebar, where Arc had its bar.", kNeeds, Install)

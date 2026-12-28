@@ -250,12 +250,15 @@ static void ArrangeSidebar(NSView *container) {
     NSView *header = nil, *content = nil;
     for (NSView *sub in container.subviews) {
         if (sub == box || [sub isKindOfClass:edgeClass]) continue;
+        if ([NSStringFromClass(sub.class) hasPrefix:@"AL"]) continue; // a view another of our tweaks added
         if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
         // The tab area is the one remaining child (its class differs between
         // ordinary and incognito windows). Two candidates: not a layout we know.
         if (content) return;
         content = sub;
     }
+    // Room for the bottom bar, if that tweak is on.
+    CGFloat bottom = ALTweakInstalled("sidebarBottomBar") ? ALSidebarBottomBarHeight : 0;
     // It must be the full-width block under the header.
     if (header && content && (NSMinY(content.frame) < NSMaxY(header.frame) - 0.5 ||
                               NSWidth(content.frame) != NSWidth(container.bounds))) return;
@@ -272,10 +275,10 @@ static void ArrangeSidebar(NSView *container) {
     box.hidden = !show;
     if (show) {
         box.frame = NSMakeRect(kBoxInset, NSMaxY(header.frame) - kBoxOverlap, width - 2 * kBoxInset, kBoxHeight);
-        ALInsetFrame(content, kShift, kSideInset, kSideInset);
+        ALInsetFrameEdges(content, kShift, kSideInset, bottom, kSideInset);
         [box refresh];
     } else {
-        ALInsetFrame(content, 0, 0, 0);
+        ALInsetFrameEdges(content, 0, 0, bottom, 0);
     }
     if (box.onScreen != show) {
         box.onScreen = show;
