@@ -91,6 +91,9 @@ static const CGFloat ALSidebarBottomBarHeight = 44;
 // header showing). Both tweaks ask this, so the room is kept exactly when the
 // bar is shown.
 BOOL ALSidebarBottomBarFits(NSView *container, NSView *header);
+// Dia's own sidebar footer (the row of profile dots it shows once there is
+// more than one profile), if it is showing in this sidebar; else nil.
+NSView *ALSidebarDiaFooter(NSView *container);
 
 // The Arc-style command bar (plainCommandBar) asks this, if set, how tall a
 // list another tweak shows under the input is, in points, for the bar inside

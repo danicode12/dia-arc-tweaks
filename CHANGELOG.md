@@ -2,6 +2,12 @@
 
 What changed, newest first. Measurements behind each change are in `docs/ARC-LIST.md`; reviews are in `research/`.
 
+## 2026-12-28: several profiles
+
+- Fixed: with more than one profile, Dia adds its own footer (a dot per profile) to the sidebar. `sidebarAddress` and `sidebarBottomBar` did not know that view and stood down, so the address box lay over the favourites and the bottom bar was missing. Found on the first install on the owner's everyday Dia (three profiles; the dev copy had one).
+- `sidebarBottomBar`: with Dia's footer showing, the archive and "+" buttons sit either side of Dia's profile dots and our single dot is not shown.
+- Dev inspector: `focus`, `type` and `press` reach dialogs.
+
 ## 2026-12-27 (night) — remaining looks, first Arc features
 
 - New `sidebarSections`: an icon beside the first section label, a hairline in place of the label between pinned tabs and today's tabs.

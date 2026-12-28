@@ -246,19 +246,23 @@ static void ArrangeSidebar(NSView *container) {
     if (!container.isFlipped) return; // not the layout this was written for
     Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), edgeClass = ALClass("TabSidebar.SidebarResizeRegionView");
     if (!headerClass || !edgeClass) return;
+    Class footerClass = ALClass("TabSidebar.SidebarContainerFooterView"); // only there with several profiles
     ALAddressBox *box = objc_getAssociatedObject(container, &kBoxKey);
     NSView *header = nil, *content = nil;
     for (NSView *sub in container.subviews) {
         if (sub == box || [sub isKindOfClass:edgeClass]) continue;
         if ([sub isKindOfClass:NSClassFromString(@"ALBottomBar")]) continue; // the sidebarBottomBar tweak's view
         if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
+        if (footerClass && [sub isKindOfClass:footerClass]) continue; // Dia's row of profile dots
         // The tab area is the one remaining child (its class differs between
         // ordinary and incognito windows). Two candidates: not a layout we know.
         if (content) return;
         content = sub;
     }
     // Room for the bottom bar, if that tweak is on.
-    CGFloat bottom = (ALTweakInstalled("sidebarBottomBar") && ALSidebarBottomBarFits(container, header)) ? ALSidebarBottomBarHeight : 0;
+    // With Dia's own footer showing, Dia has left that room already and the bar sits on the footer.
+    CGFloat bottom = (ALTweakInstalled("sidebarBottomBar") && !ALSidebarDiaFooter(container) &&
+                      ALSidebarBottomBarFits(container, header)) ? ALSidebarBottomBarHeight : 0;
     // It must be the full-width block under the header.
     if (header && content && (NSMinY(content.frame) < NSMaxY(header.frame) - 0.5 ||
                               NSWidth(content.frame) != NSWidth(container.bounds))) return;

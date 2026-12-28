@@ -128,6 +128,10 @@ typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALB
 
 @interface ALBottomBar : NSView
 @property (nonatomic) NSArray<ALBottomButton *> *buttons;
+// Set while the bar lies over Dia's own footer: the middle of the buttons, in
+// points above the bar's bottom edge, and no profile dot of ours (Dia shows
+// one dot per profile there). Zero otherwise.
+@property (nonatomic) CGFloat diaDotsCentre;
 @end
 
 @implementation ALBottomBar
@@ -149,7 +153,9 @@ typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALB
 - (void)layout {
     [super layout];
     CGFloat width = NSWidth(self.bounds);
-    CGFloat y = round(NSHeight(self.bounds) - kCentreAboveBottom - kButton / 2);
+    CGFloat centre = self.diaDotsCentre > 0 ? self.diaDotsCentre : kCentreAboveBottom;
+    CGFloat y = round(NSHeight(self.bounds) - centre - kButton / 2);
+    self.buttons[1].hidden = self.diaDotsCentre > 0;
     self.buttons[0].frame = NSMakeRect(kEdgeInset, y, kButton, kButton);
     self.buttons[1].frame = NSMakeRect(round((width - kButton) / 2), y, kButton, kButton);
     self.buttons[2].frame = NSMakeRect(width - kEdgeInset - kButton, y, kButton, kButton);
@@ -160,12 +166,14 @@ typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALB
 static void Arrange(NSView *container) {
     ALBottomBar *bar = objc_getAssociatedObject(container, &kBarKey);
     Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), edgeClass = ALClass("TabSidebar.SidebarResizeRegionView");
+    Class footerClass = ALClass("TabSidebar.SidebarContainerFooterView"); // only there with several profiles
     NSView *header = nil, *content = nil;
     BOOL known = container.isFlipped && headerClass && edgeClass; // the layout this was written for
     for (NSView *sub in container.subviews) {
         if (!known) break;
         if (sub == bar || [sub isKindOfClass:edgeClass] || [sub isKindOfClass:NSClassFromString(@"ALAddressBox")]) continue;
         if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
+        if (footerClass && [sub isKindOfClass:footerClass]) continue; // Dia's row of profile dots
         if (content) known = NO; // two candidates for the tab area
         content = sub;
     }
@@ -180,12 +188,35 @@ static void Arrange(NSView *container) {
     if (bar.superview != container) [container addSubview:bar];
     CGFloat width = NSWidth(container.bounds), height = NSHeight(container.bounds);
     BOOL show = ALSidebarBottomBarFits(container, header);
+    // With several profiles Dia shows its own footer: a dot per profile, as
+    // Arc had. Then the bar lies over that footer, its two outer buttons
+    // either side of Dia's dots, and takes no room of its own.
+    NSView *footer = ALSidebarDiaFooter(container);
+    CGFloat dotsCentre = 0;
+    if (footer) {
+        Class dotsClass = ALClass("TabSidebar.SpaceSwitcherView");
+        NSView *dots = nil;
+        for (NSView *sub in footer.subviews) {
+            if (dotsClass && [sub isKindOfClass:dotsClass]) { dots = sub; continue; }
+            // Anything else Dia shows in its footer would sit under our buttons: no bar then.
+            if (!sub.hidden && sub.alphaValue > 0 && NSWidth(sub.frame) > 0 && NSHeight(sub.frame) > 0) show = NO;
+        }
+        if (!dots || dots.hidden) show = NO;
+        else dotsCentre = footer.isFlipped ? NSHeight(footer.bounds) - NSMidY(dots.frame) : NSMidY(dots.frame);
+        if (dotsCentre < kButton / 2 || dotsCentre > NSHeight(footer.bounds) - kButton / 2) show = NO;
+    }
     bar.hidden = !show;
-    NSRect frame = NSMakeRect(0, height - ALSidebarBottomBarHeight, width, ALSidebarBottomBarHeight);
-    if (show && !NSEqualRects(bar.frame, frame)) bar.frame = frame;
+    NSRect frame = footer ? footer.frame : NSMakeRect(0, height - ALSidebarBottomBarHeight, width, ALSidebarBottomBarHeight);
+    if (show) {
+        if (!NSEqualRects(bar.frame, frame)) bar.frame = frame;
+        if (bar.diaDotsCentre != dotsCentre) { bar.diaDotsCentre = dotsCentre; bar.needsLayout = YES; }
+        // Above Dia's footer, so the buttons get their clicks.
+        if (footer && [container.subviews indexOfObject:bar] < [container.subviews indexOfObject:footer])
+            [container addSubview:bar positioned:NSWindowAbove relativeTo:footer];
+    }
     // The tab area ends where the bar begins, while the bar shows. sidebarAddress
-    // sizes the same view and leaves the room itself.
-    if (!ALTweakInstalled("sidebarAddress")) ALInsetFrameEdges(content, 0, 0, show ? ALSidebarBottomBarHeight : 0, 0);
+    // sizes the same view and leaves the room itself. Dia's footer has its own room.
+    if (!ALTweakInstalled("sidebarAddress")) ALInsetFrameEdges(content, 0, 0, (show && !footer) ? ALSidebarBottomBarHeight : 0, 0);
 }
 
 static void ContainerLayout(NSView *self, SEL _cmd) {
@@ -193,14 +224,25 @@ static void ContainerLayout(NSView *self, SEL _cmd) {
     @try { Arrange(self); } @catch (NSException *exception) { ALLog(@"sidebarBottomBar: %@", exception.reason); }
 }
 
+// Dia sizes its footer after the sidebar itself; arrange again when it does.
+static IMP gFooterLayout;
+static void FooterLayout(NSView *self, SEL _cmd) {
+    ((void (*)(id, SEL))gFooterLayout)(self, _cmd);
+    @try {
+        if ([self.superview isKindOfClass:ALClass(kContainerClass)]) Arrange(self.superview);
+    } @catch (NSException *exception) { ALLog(@"sidebarBottomBar: %@", exception.reason); }
+}
+
 static const ALRequirement kNeeds[] = {
+    {"TabSidebar.SidebarContainerFooterView", "layout", "v16@0:8"},
     {"_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView", "layout", "v16@0:8"},
     {"TabSidebar.SidebarHeaderView", NULL, NULL},
     {"TabSidebar.SidebarResizeRegionView", NULL, NULL},
 };
 
 static BOOL Install(void) {
-    return ALHook(ALClass(kContainerClass), @selector(layout), (IMP)ContainerLayout, &gContainerLayout);
+    if (!ALHook(ALClass(kContainerClass), @selector(layout), (IMP)ContainerLayout, &gContainerLayout)) return NO;
+    return ALHook(ALClass("TabSidebar.SidebarContainerFooterView"), @selector(layout), (IMP)FooterLayout, &gFooterLayout);
 }
 
 AL_TWEAK(sidebarBottomBar, "Sidebar bottom bar", "History, profiles and a New menu along the bottom of the sidebar, where Arc had its bar.", kNeeds, Install)

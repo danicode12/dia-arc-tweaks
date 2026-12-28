@@ -348,6 +348,8 @@ static void Quiet(void) {
 
 // "ctxmenu <class>": the context menu the first view of that class would show, written to ctxmenu.txt.
 // "ctxmenu <class> | <item title>" performs that item instead; "ctxmenu <class>#<n>" takes the n-th view (from 0).
+static __weak NSWindow *gFocusedWindow; // window of the view last given focus by the "focus" command
+
 static void ContextMenu(NSString *arg) {
     NSString *pick = nil;
     NSRange bar = [arg rangeOfString:@" | "];
@@ -415,9 +417,9 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"press"]) { // "press <class>@<title>": accessibility press on the first such view with that title
                 NSRange at = [arg rangeOfString:@"@"];
                 if (at.location != NSNotFound) {
-                    NSWindow *w = MainBrowserWindow();
-                    NSMutableArray *all = [NSMutableArray array];
-                    CollectViews(w.contentView.superview ?: w.contentView, NSClassFromString([arg substringToIndex:at.location]), all);
+                    NSMutableArray *all = [NSMutableArray array]; // every window, so dialogs are reached too
+                    for (NSWindow *w in NSApp.windows)
+                        CollectViews(w.contentView.superview ?: w.contentView, NSClassFromString([arg substringToIndex:at.location]), all);
                     for (NSView *each in all)
                         if ([[each accessibilityTitle] isEqualToString:[arg substringFromIndex:at.location + 1]]) { [each accessibilityPerformPress]; break; }
                 }
@@ -450,14 +452,25 @@ static void Poll(void) {
                 Note(out.length ? out : @"nothing\n");
             }
             else if ([verb isEqualToString:@"ctxmenu"]) ContextMenu(arg);
-            else if ([verb isEqualToString:@"focus"]) { // "focus <class>": make the first view of that class the first responder
-                NSWindow *w = MainBrowserWindow();
-                NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
-                if (v) [w makeFirstResponder:v];
+            else if ([verb isEqualToString:@"focus"]) { // "focus <class>": make the first view of that class the first responder (browser window first, then any other window)
+                NSMutableArray<NSWindow *> *windows = [NSMutableArray array];
+                for (NSWindow *w in NSApp.windows) // an open dialog comes first
+                    if (w.visible && [NSStringFromClass([w class]) containsString:@"Dialog"]) [windows addObject:w];
+                if (MainBrowserWindow()) [windows addObject:MainBrowserWindow()];
+                [windows addObjectsFromArray:NSApp.windows];
+                for (NSWindow *w in windows) {
+                    NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
+                    if (v) { [w makeFirstResponder:v]; gFocusedWindow = w; break; }
+                }
             }
-            else if ([verb isEqualToString:@"type"]) { // "type <text>": insert text into the first responder
-                id r = MainBrowserWindow().firstResponder;
+            else if ([verb isEqualToString:@"type"]) { // "type <text>": insert text into the first responder of the window last used by "focus"
+                id r = (gFocusedWindow ?: MainBrowserWindow()).firstResponder;
                 if ([r respondsToSelector:@selector(insertText:replacementRange:)]) [r insertText:arg replacementRange:NSMakeRange(NSNotFound, 0)];
+                else if ([r isKindOfClass:[NSTextField class]]) { // a field that would not start editing: set it and report the change as typing would
+                    [(NSTextField *)r setStringValue:arg];
+                    [[NSNotificationCenter defaultCenter] postNotificationName:NSControlTextDidChangeNotification object:r];
+                }
+                Note([NSString stringWithFormat:@"type: into %@\n", [r class]]);
             }
             else if ([verb isEqualToString:@"makekey"]) [MainBrowserWindow() makeKeyWindow]; // key inside Dia, without bringing Dia in front of other apps
             else if ([verb isEqualToString:@"activate"]) { [NSApp activateIgnoringOtherApps:YES]; [MainBrowserWindow() makeKeyAndOrderFront:nil]; }

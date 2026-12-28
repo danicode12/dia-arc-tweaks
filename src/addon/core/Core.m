@@ -165,6 +165,14 @@ BOOL ALSidebarBottomBarFits(NSView *container, NSView *header) {
            NSHeight(container.bounds) > 6 * ALSidebarBottomBarHeight;
 }
 
+NSView *ALSidebarDiaFooter(NSView *container) {
+    Class footerClass = ALClass("TabSidebar.SidebarContainerFooterView");
+    if (!footerClass) return nil;
+    for (NSView *sub in container.subviews)
+        if ([sub isKindOfClass:footerClass]) return (!sub.hidden && NSHeight(sub.frame) > 0) ? sub : nil;
+    return nil;
+}
+
 static NSMutableSet<NSString *> *gInstalled;
 
 BOOL ALTweakInstalled(const char *key) {
