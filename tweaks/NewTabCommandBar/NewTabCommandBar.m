@@ -15,9 +15,11 @@
 //    ⌘L is used, the reminder is dropped.
 //  - The bar opens with Dia's usual prefilled address removed, by sending the
 //    standard delete action to the bar's own text field and nothing else.
-// If "Open Command Bar" is missing, no floating bar appears (as on Dia's New
-// Tab page), or Dia has no entry point for outside links, every path falls
-// back to Dia's own New Tab.
+//  - On Dia's own New Tab page, which is already an empty tab, New Tab just
+//    puts the cursor in that page's bar; no second empty tab is made.
+// If "Open Command Bar" is missing, no floating bar appears anywhere else, or
+// Dia has no entry point for outside links, every path falls back to Dia's
+// own New Tab.
 //
 // Known limits: the new tab is opened through Dia's entry point for links
 // from other apps (-application:openURLs: on its app delegate), so Dia's
@@ -67,8 +69,18 @@ static BOOL CanOpenInNewTab(void) {
     return [NSApp.delegate respondsToSelector:@selector(application:openURLs:)];
 }
 
-// YES only if a floating command bar is now open in the front window and
-// marked as standing for a new tab. On NO the caller runs Dia's own New Tab.
+// Whether the window is showing Dia's New Tab page (in any pane).
+static BOOL ShowsNewTabPage(NSWindow *window) {
+    Class pageClass = ALClass("NewTabPage.NewTabPageContentView");
+    NSView *root = window.contentView.superview ?: window.contentView;
+    NSView *page = (pageClass && root) ? ALFindSubview(root, pageClass) : nil;
+    return page && page.window && !page.isHiddenOrHasHiddenAncestor;
+}
+
+// YES if New Tab has been taken care of: a floating command bar is now open
+// in the front window and marked as standing for a new tab, or the window is
+// already on Dia's empty New Tab page with its bar focused. On NO the caller
+// runs Dia's own New Tab.
 static BOOL OpenBarForNewTab(NSWindow *window) {
     @try {
         if (!window) window = NSApp.keyWindow ?: NSApp.mainWindow;
@@ -77,9 +89,15 @@ static BOOL OpenBarForNewTab(NSWindow *window) {
             gOpeningBar = YES;
             BOOL sent = ALSendMenuItem(@"File", @"Open Command Bar");
             gOpeningBar = NO;
-            // On Dia's New Tab page the item only focuses the page's own bar:
-            // no floating bar appears, and Dia's New Tab should run.
-            if (!sent || !OpenBar(window)) return NO;
+            if (!sent) return NO;
+            if (!OpenBar(window)) {
+                // On Dia's New Tab page the item only focuses the page's own
+                // bar and no floating bar appears. That page is already an
+                // empty new tab, so its bar is the place to type: nothing
+                // more to do, and no second empty tab is made. Anywhere else,
+                // Dia's own New Tab runs.
+                return ShowsNewTabPage(window);
+            }
             // Dia fills the bar with the current page's address, selected. A
             // new tab starts empty. Dia focuses the bar's text field a moment
             // after opening it, so this waits for the next turn of the run loop.
