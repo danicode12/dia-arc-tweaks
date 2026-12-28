@@ -2,6 +2,12 @@
 
 What changed, newest first. Measurements behind each change are in `docs/ARC-LIST.md`; reviews are in `research/`.
 
+## 2026-12-28: close-out
+
+- Installed on the owner's everyday Dia; in daily use.
+- `CLAUDE.md` and `AGENTS.md`: setup instructions an AI agent can follow for a new person.
+- README status and the owner list brought up to date.
+
 ## 2026-12-28: several profiles
 
 - Fixed: with more than one profile, Dia adds its own footer (a dot per profile) to the sidebar. `sidebarAddress` and `sidebarBottomBar` did not know that view and stood down, so the address box lay over the favourites and the bottom bar was missing. Found on the first install on the owner's everyday Dia (three profiles; the dev copy had one).

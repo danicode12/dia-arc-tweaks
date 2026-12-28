@@ -4,7 +4,9 @@ Small, strict tweaks that make the Dia browser look and behave like Arc.
 
 Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon, macOS 14 or later, Dia 1.63.0 tested.
 
-**Status: the installer, the safety core and eight tweaks work in an isolated test copy of Dia 1.63.0. Nobody has installed it over an everyday Dia yet.** See `docs/PLAN.md`.
+**Status: in daily use.** The installer, the safety core and twelve tweaks are installed on the owner's everyday Dia 1.63.0 (since 2026-12-28). Development is paused; `docs/ARC-LIST.md` lists what is still different from Arc.
+
+**Setting it up with an AI agent:** open this folder in Claude Code (or another coding agent) and say "set up Dia". The agent follows `CLAUDE.md`.
 
 ## What it does
 
@@ -17,7 +19,7 @@ Unofficial. Not affiliated with The Browser Company or Atlassian. Apple Silicon,
 | `sidebarMetrics` | Arc's sizes and positions in the sidebar: favourite tiles 47 points high with 8 point gaps, tab highlights 35 points high, 14 point tab titles, "New Tab" for Dia's "New", and the window buttons and sidebar toggle where Arc had them |
 | `sidebarSections` | Section labels like Arc's: a small icon beside the first label, which shows the profile's name, and a hairline in place of the label between pinned tabs and today's tabs. To pin a tab as a row, right-click it, hold Option and choose "Pin as Tab" (Dia's own feature) |
 | `sidebarFolders` | Dia's tab groups look like Arc's folders: a folder icon, the name in bold, no tinted card. To make one, right-click a tab and choose "New Group with Tab" (Dia's own feature) |
-| `sidebarBottomBar` | Three quiet buttons along the bottom of the sidebar, where Arc had its bar: History, the profile switcher, and a "+" menu (New Tab, New Window, New Incognito Window, New Profile…) |
+| `sidebarBottomBar` | Quiet buttons along the bottom of the sidebar, where Arc had its bar: History on the left and a "+" menu on the right (New Tab, New Window, New Incognito Window, New Profile…). Between them, Dia's own profile dots if you have several profiles, otherwise one dot that opens the profile switcher |
 | `commandBarCenter` | The command bar (⌘L) opens centred over the page area, 765 points wide, corner radius 12. `sidebarAddress` only tucks the toolbar away while this is on |
 | `plainCommandBar` | The floating command bar is shaped like Arc's: a 63.5 point input area with 18 point text and "Search or Enter URL…", a hairline, 50 point rows with 14 point text, a hairline edge, and no "Add tabs or files", microphone or Go row |
 | `commandBarOpenTabs` | "Switch to Tab": a suggestion with the title of an open tab goes to that tab instead of loading the page again, and an empty bar (after ⌘T) lists up to five open tabs. Needs `plainCommandBar` |
@@ -53,7 +55,7 @@ You need Apple's developer tools: `xcode-select --install`.
 ```sh
 git clone <this repository> ~/dia-arc-tweaks
 cd ~/dia-arc-tweaks
-tests/run.sh          # optional, about 4 minutes: 60 checks on copies of Dia, never your real one
+tests/run.sh          # optional, about 5 minutes: 60 checks on copies of Dia, never your real one
 # quit Dia, then:
 bin/arclook apply
 bin/arclook list
@@ -90,6 +92,7 @@ Open Dia. Changes to switches take effect the next time Dia opens.
 | `tweaks/` | One folder per tweak |
 | `tests/` | The test suite |
 | `scripts/dev.sh` | Development on an isolated copy of Dia |
+| `CLAUDE.md`, `AGENTS.md` | Setup instructions for an AI agent |
 | `docs/` | Design, safety rules, the Arc list, the plan |
 | `research/` | The research the design is based on |
 
