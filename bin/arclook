@@ -57,12 +57,17 @@ lock_held=0
 cleanup() {
   if (( lock_held )); then
     /bin/rm -rf "${ARCLOOK_HOME:?}"/arclook-build.*(N) "${ARCLOOK_HOME:?}"/trial.*(N)
+    /bin/rm -f "$LOCK/pid"
     /bin/rmdir "$LOCK" 2>/dev/null
     lock_held=0
   fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
+# Output piped into a command that stops reading (head, say) must not kill
+# this script before it has cleaned up: a failed write is ignored and the run
+# carries on to its end.
+trap '' PIPE
 
 take_lock() {
   if [[ -e $ARCLOOK_HOME && ! -e $MARKER ]]; then
@@ -71,7 +76,25 @@ take_lock() {
   /bin/mkdir -p "$ARCLOOK_HOME"
   /bin/chmod 700 "$ARCLOOK_HOME"
   : > "$MARKER"
-  /bin/mkdir "$LOCK" 2>/dev/null || die "another arclook is running. If it crashed, remove \"$LOCK\" and try again."
+  if ! /bin/mkdir "$LOCK" 2>/dev/null; then
+    # The lock holds its owner's process id. If that process is gone (the run
+    # was killed), or the lock is empty and more than an hour old (left by a
+    # version that recorded no id), it is stale and is taken over. Only the
+    # id file and the empty folder are ever removed.
+    local owner=""
+    [[ -f $LOCK/pid ]] && owner=$(<"$LOCK/pid")
+    local stale=0
+    if [[ $owner == <-> ]]; then
+      /bin/kill -0 $owner 2>/dev/null || stale=1
+    elif [[ -z "$(/bin/ls -A "$LOCK" 2>/dev/null)" && -n "$(/usr/bin/find "$LOCK" -maxdepth 0 -mmin +60 2>/dev/null)" ]]; then
+      stale=1
+    fi
+    (( stale )) || die "another arclook is running. If it crashed, remove \"$LOCK\" and try again."
+    /bin/rm -f "$LOCK/pid"
+    /bin/rmdir "$LOCK" 2>/dev/null
+    /bin/mkdir "$LOCK" 2>/dev/null || die "another arclook is running. If it crashed, remove \"$LOCK\" and try again."
+  fi
+  print -r -- $$ > "$LOCK/pid"
   lock_held=1
   /bin/rm -rf "${ARCLOOK_HOME:?}"/arclook-build.*(N) "${ARCLOOK_HOME:?}"/trial.*(N) # leftovers of an interrupted run
 }
