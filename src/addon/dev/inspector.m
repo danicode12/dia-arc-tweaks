@@ -192,6 +192,7 @@ static void DumpLayer(CALayer *l, int depth, NSMutableString *out) {
      l.hidden ? @" HIDDEN" : @"", l.masksToBounds ? @" clips" : @"", l.contents ? @" contents" : @"",
      l.filters.count ? [NSString stringWithFormat:@" filters=%@", l.filters] : @"",
      l.delegate ? [NSString stringWithFormat:@" view=%@", NSStringFromClass([(id)l.delegate class])] : @""];
+    if (l.shadowOpacity > 0) [out appendFormat:@"%*s  shadowColor %@ path=%d\n", depth * 2, "", ColorText(l.shadowColor), l.shadowPath != NULL];
     if ([l isKindOfClass:CAGradientLayer.class])
         for (id c in ((CAGradientLayer *)l).colors) [out appendFormat:@"%*s  stop %@\n", depth * 2, "", ColorText((__bridge CGColorRef)c)];
     if ([l isKindOfClass:CAShapeLayer.class])
@@ -338,6 +339,37 @@ static void Quiet(void) {
     for (NSWindow *w in NSApp.windows) if (w.visible) [w orderBack:nil];
 }
 
+// "ctxmenu <class>": the context menu the first view of that class would show, written to ctxmenu.txt.
+// "ctxmenu <class> | <item title>" performs that item instead; "ctxmenu <class>#<n>" takes the n-th view (from 0).
+static void ContextMenu(NSString *arg) {
+    NSString *pick = nil;
+    NSRange bar = [arg rangeOfString:@" | "];
+    if (bar.location != NSNotFound) { pick = [arg substringFromIndex:NSMaxRange(bar)]; arg = [arg substringToIndex:bar.location]; }
+    NSInteger index = 0;
+    NSRange hash = [arg rangeOfString:@"#"];
+    if (hash.location != NSNotFound) { index = [[arg substringFromIndex:hash.location + 1] integerValue]; arg = [arg substringToIndex:hash.location]; }
+    NSString *className = arg;
+    NSWindow *w = MainBrowserWindow();
+    NSMutableArray *all = [NSMutableArray array];
+    CollectViews(w.contentView.superview ?: w.contentView, NSClassFromString(className), all);
+    NSView *v = index < (NSInteger)all.count ? all[index] : nil;
+    NSMutableString *out = [NSMutableString string];
+    if (v) {
+        NSPoint p = [v convertPoint:NSMakePoint(NSMidX(v.bounds), NSMidY(v.bounds)) toView:nil];
+        NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:p modifierFlags:0
+                                       timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
+                                         context:nil eventNumber:0 clickCount:1 pressure:1];
+        NSMenu *menu = [v menuForEvent:e];
+        [menu update];
+        if (menu && pick) {
+            NSMenuItem *item = FindMenuItem(menu, pick);
+            if (item) { [NSApp sendAction:item.action to:item.target from:item]; [out appendString:@"performed\n"]; }
+            else [out appendString:@"no such item\n"];
+        } else if (menu) DumpMenu(menu, 0, out); else [out appendString:@"no menu\n"];
+    } else [out appendString:@"no such view\n"];
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"ctxmenu.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 static void Poll(void) {
     NSString *path = [gDir stringByAppendingPathComponent:@"cmd"];
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -365,6 +397,7 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
             else if ([verb isEqualToString:@"layers"]) Layers(arg);
             else if ([verb isEqualToString:@"quiet"]) Quiet();
+            else if ([verb isEqualToString:@"ctxmenu"]) ContextMenu(arg);
             else if ([verb isEqualToString:@"focus"]) { // "focus <class>": make the first view of that class the first responder
                 NSWindow *w = MainBrowserWindow();
                 NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
