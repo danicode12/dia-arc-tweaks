@@ -71,7 +71,7 @@ Looks:
 1. **Gap around the hairline.** Under pinned tabs Dia's section label is 41 points tall, so the hairline has about 12 points more space around it than Arc's.
 2. **Window button size and window corner radius.** Set by macOS 26 (14-point buttons, rounder corners); Arc's screenshots are from older macOS. Left alone.
 3. **Favourite tiles** stretch to fill the row (3 tiles are wider than Arc's 4). Arc did the same; with 4 or more favourites they match.
-4. **Section label text.** Arc showed the Space's name; ours shows Dia's own "Pinned" or "Recents", with an icon of ours.
+4. **Section label.** Arc showed the Space's name and its own icon; ours shows the profile's name with one fixed icon.
 5. **Bottom bar middle.** Arc showed one icon or dot per Space; ours shows one dot that opens Dia's profile switcher.
 
 Behaviour:

@@ -11,6 +11,9 @@ What changed, newest first. Measurements behind each change are in `docs/ARC-LIS
 - `newTabCommandBar`: on Dia's New Tab page, New Tab focuses that page's bar instead of adding another empty tab.
 - `sidebarMetrics`: flat selected tab. `commandBarCenter`: darker, wider shadow.
 - `sidebarNavButtons` and the bottom bar's buttons take clicks themselves (a click could land on the icon inside).
+- `sidebarSections`: the first label shows the profile's name, as Arc showed the Space's name.
+- `bin/arclook`: a lock left by a killed run is taken over (the lock records its owner's process id); output piped into a command that stops reading no longer kills a run half-way.
+- Review `research/09-tweak-review-round3.md`: 13 findings, outcomes recorded there. One real bug fixed: the bottom bar's room was lost after the second layout when `sidebarAddress` was off.
 - Core: `ALInsetFrameEdges`, a shared hook for an extra list in the command bar.
 - Dev tools: context menus, hit-test, accessibility children, pick a view by title.
 
