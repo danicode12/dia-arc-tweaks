@@ -2,6 +2,16 @@
 
 What changed, newest first. Measurements behind each change are in `docs/ARC-LIST.md`; reviews are in `research/`.
 
+## 2026-12-27 (night) — remaining looks, first Arc features
+
+- New `sidebarSections`: an icon beside the first section label, a hairline in place of the label between pinned tabs and today's tabs.
+- New `sidebarBottomBar`: History, profile switcher and a New menu along the bottom of the sidebar.
+- New `commandBarOpenTabs`: "Switch to Tab" on suggestions that match an open tab; an empty command bar lists open tabs, with arrow keys, Return and click.
+- `sidebarMetrics`: flat selected tab. `commandBarCenter`: darker, wider shadow.
+- `sidebarNavButtons` and the bottom bar's buttons take clicks themselves (a click could land on the icon inside).
+- Core: `ALInsetFrameEdges`, a shared hook for an extra list in the command bar.
+- Dev tools: context menus, hit-test, accessibility children, pick a view by title.
+
 ## 2026-12-27 — measured against Arc, round 2
 
 - `sidebarMetrics`: window buttons and sidebar toggle at Arc's positions, toggle icon a quarter larger, 14 point tab titles starting 3 points further right, "New Tab" for Dia's "New", tab list 2 points lower under the favourites.

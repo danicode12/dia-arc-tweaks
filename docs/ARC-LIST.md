@@ -14,6 +14,9 @@ Status values: `wanted` → `researched` → `written` (code exists, passes the 
 | 4 | Arc's sidebar look | **checked** | `sidebarMetrics` | Tile, highlight, tab title and window button sizes and positions now match (table below). Before the tweak: Measured in the live window, Dia 1.63.0 is already close: tab rows 38 high at 41 pitch with radius 10 (Arc 36, 41, 10); favourites tiles 41 high with a 6 gap (Arc 46.5, 8.5); 13 pt text (Arc about 14). Changing these means writing into Swift objects' internals, which the rules forbid |
 | 5 | Page as a rounded card inset in the window | **checked** | `pageCard` | 10 pt margin top, right and bottom; radius 6 |
 | 6 | Little Arc | not started | | Dia has no equivalent. Needs a helper that catches links from other apps; a project of its own |
+| 8 | Pinned tabs above a hairline, section label with icon | **checked** | `sidebarSections` | Uses Dia's own "Pin as Tab" (right-click a tab, hold Option) |
+| 9 | Sidebar bottom bar | **checked** | `sidebarBottomBar` | History, profile switcher, New menu; each triggers Dia's own menu command |
+| 10 | Switch to Tab; open tabs in an empty command bar | **checked** | `commandBarOpenTabs` | Tabs come from the sidebar's rows; matched by title |
 | 7 | No AI clutter | **partly checked** | `sidebarAddress`, `plainCommandBar` | The toolbar's Chat, Personalization, Skills and Autopilot buttons go away with the toolbar; the command bar loses its AI row. Still there: Dia's New Tab page (chat, note, schedule, autopilot tiles) when a tab is opened some other way, and the Chat menu items |
 
 ## Not checked yet
@@ -64,21 +67,20 @@ What stays different in colour: Arc's command bar in light mode was an opaque ne
 
 Looks:
 
-1. **Sidebar section label.** Arc shows the Space's name with its icon, text starting at 44; Dia shows "Recents" starting at 20, with no icon.
-2. **Selected tab patch.** Arc's is flat; Dia's has slightly brighter edges.
-3. **Window button size.** 14 points on macOS 26 against Arc's 12 (Arc screenshots are from older macOS). Set by the system.
-4. **Window corner radius.** macOS 26 windows have rounder corners than the macOS Arc ran on.
-5. **Favourite tiles** stretch to fill the row (3 tiles are wider than Arc's 4). Arc did the same; with 4 or more favourites they match.
-6. **Command bar shadow** is lighter than Arc's.
+1. **Gap around the hairline.** Under pinned tabs Dia's section label is 41 points tall, so the hairline has about 12 points more space around it than Arc's.
+2. **Window button size and window corner radius.** Set by macOS 26 (14-point buttons, rounder corners); Arc's screenshots are from older macOS. Left alone.
+3. **Favourite tiles** stretch to fill the row (3 tiles are wider than Arc's 4). Arc did the same; with 4 or more favourites they match.
+4. **Section label text.** Arc showed the Space's name; ours shows Dia's own "Pinned" or "Recents", with an icon of ours.
+5. **Bottom bar middle.** Arc showed one icon or dot per Space; ours shows one dot that opens Dia's profile switcher.
 
-Features (not looks, not started):
+Behaviour:
 
-7. **"Switch to Tab"** label and arrow button on command bar rows for tabs that are already open.
-8. **Suggestions in an empty command bar.** Arc lists open tabs as soon as the bar opens; Dia's bar is empty until something is typed.
-9. **Pinned tabs and folders above a hairline**, as Arc's Spaces had.
-10. **Sidebar bottom bar** (archive, Space dots, "+").
-11. **Dia's New Tab page** still appears when a tab is opened some other way.
-12. **Little Arc.**
+6. **Dia's New Tab page** still appears when a tab is opened some other way, and when ⌘T is pressed while already on that page.
+7. **Folders.** Dia has groups ("New Group with Tab"); they have not been restyled as Arc's folders.
+8. **Switch to Tab matches by title**, not address; Arc matched the address.
+9. **Little Arc.** Not started.
+
+Done since the first list (2026-12-27 night): section labels and hairline (`sidebarSections`), flat selected tab, darker command bar shadow, the sidebar bottom bar (`sidebarBottomBar`), "Switch to Tab" and the open-tabs list in an empty command bar (`commandBarOpenTabs`).
 
 ## Arc measurements (points)
 
