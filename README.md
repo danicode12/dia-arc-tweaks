@@ -53,7 +53,7 @@ What you keep, compared with other tools of this kind: Dia's hardened runtime st
 You need Apple's developer tools: `xcode-select --install`.
 
 ```sh
-git clone <this repository> ~/dia-arc-tweaks
+git clone https://github.com/danicode12/dia-arc-tweaks ~/dia-arc-tweaks
 cd ~/dia-arc-tweaks
 tests/run.sh          # optional, about 5 minutes: 60 checks on copies of Dia, never your real one
 # quit Dia, then:
@@ -115,3 +115,7 @@ scripts/dev.sh stop
 
 
 The dev copy has its own home folder and never touches your real Dia or its data.
+
+## Licence
+
+MIT; see `LICENSE`. This covers the code in this repository only, not Dia or Arc, which belong to The Browser Company.
