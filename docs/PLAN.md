@@ -12,4 +12,4 @@
 
 ## How tweaks are developed and checked
 
-`scripts/dev.sh build`, then `scripts/dev.sh run all` opens the signed-in dev copy with every tweak on. `scripts/dev.sh cmd "<command>"` drives it without touching the mouse: `dump` (view tree), `snap` (screenshot), `key`, `click`, `item <menu title>`, `open <url>`, `methods <class>`, `constraints <class>`. Output lands in `build/dev/io/`.
+`scripts/dev.sh build`, then `scripts/dev.sh run all` opens the signed-in dev copy with every tweak on. `scripts/dev.sh cmd "<command>"` drives it without touching the mouse: `dump` (view tree, with each window's id), `snap` (screenshot), `key`, `click` (`click @Preferences x y` for another window), `item <menu title>`, `open <url>`, `methods <class>`, `constraints <class>`, `layers <class>` (layer tree with colours and shadows). Output lands in `build/dev/io/`. `quiet` lets all of these work while the dev copy stays behind other apps, so tests do not take over the screen; `screencapture -x -o -l<window id>` then captures only that window, with web content and shadows. Never capture a screen region: it shows whatever else is on screen.

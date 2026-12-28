@@ -11,54 +11,74 @@ Status values: `wanted` → `researched` → `written` (code exists, passes the 
 | 1 | URL at the top of the sidebar, no toolbar above the page | **checked** | `sidebarAddress`, `sidebarNavButtons` | Box under the window buttons at Arc's size and position. The toolbar is slid above the visible card, not removed, and comes back from the box's right-click menu. Stays visible in windows without a sidebar (horizontal tabs). Back, Forward and Reload sit at the top right of the sidebar |
 | 2 | ⌘T opens a floating command bar over the page | **checked** | `newTabCommandBar`, `commandBarCenter`, `plainCommandBar` | Bar is centred, 765 wide, empty after ⌘T; a typed address or a picked suggestion opens in a new tab; Escape creates nothing. A chat question typed there is handled by Dia as usual |
 | 3 | Double-click empty sidebar space opens the command bar | **checked** | `newTabCommandBar` (new-tab bar) or `sidebarDoubleClick` (current-tab bar) | |
-| 4 | Arc's sidebar look | **checked** | `sidebarMetrics` | Tile and highlight sizes and side padding now match (table below). Before the tweak: Measured in the live window, Dia 1.63.0 is already close: tab rows 38 high at 41 pitch with radius 10 (Arc 36, 41, 10); favourites tiles 41 high with a 6 gap (Arc 46.5, 8.5); 13 pt text (Arc about 14). Changing these means writing into Swift objects' internals, which the rules forbid |
+| 4 | Arc's sidebar look | **checked** | `sidebarMetrics` | Tile, highlight, tab title and window button sizes and positions now match (table below). Before the tweak: Measured in the live window, Dia 1.63.0 is already close: tab rows 38 high at 41 pitch with radius 10 (Arc 36, 41, 10); favourites tiles 41 high with a 6 gap (Arc 46.5, 8.5); 13 pt text (Arc about 14). Changing these means writing into Swift objects' internals, which the rules forbid |
 | 5 | Page as a rounded card inset in the window | **checked** | `pageCard` | 10 pt margin top, right and bottom; radius 6 |
 | 6 | Little Arc | not started | | Dia has no equivalent. Needs a helper that catches links from other apps; a project of its own |
 | 7 | No AI clutter | **partly checked** | `sidebarAddress`, `plainCommandBar` | The toolbar's Chat, Personalization, Skills and Autopilot buttons go away with the toolbar; the command bar loses its AI row. Still there: Dia's New Tab page (chat, note, schedule, autopilot tiles) when a tab is opened some other way, and the Chat menu items |
 
 ## Not checked yet
 
-- Incognito windows, pinned tabs and folders, dragging a window between screens. (Light and dark appearance, full screen, a second window, split view, auto-hidden sidebar and horizontal tabs were checked.)
+- Pinned tabs and folders, dragging a window between screens. (Light and dark appearance, full screen, a second window, an incognito window, split view, auto-hidden sidebar and horizontal tabs were checked; after the 2026-12-27 measurement round only an ordinary window, split view and an incognito window were checked again.)
 - Sites that show an info bar or a permission prompt while the toolbar is tucked away (the prompt hangs from the toolbar; use Show Toolbar if one seems missing).
 - Extensions' toolbar buttons and the downloads button live in the toolbar: Show Toolbar brings them back.
 - Dragging or resizing the command bar by hand.
 
 ## Arc against tweaked Dia, measured (points)
 
-Arc from the owner's two screenshots (2026-12-27, true @2x) and `research/05`; ours from the dev copy's view tree with every tweak on.
+Arc from the owner's full-window screenshot (2026-12-27; 1.71 pixels per point, calibrated on the window buttons' 20-point spacing and the 41-point tab rows) and from reference image 12 in `research/arc-reference/images` (2 pixels per point). Ours from window captures of the dev copy at 2 pixels per point with every tweak on. Both were measured with the same script, which finds the edges of each shape or run of text; values are distances from the window's (or the command bar's) top-left corner.
 
 | Element | Arc | Ours | State |
 |---|---|---|---|
-| Address box: top edge below window top | 45 | 45 | matched |
-| Address box: height, side inset, text inset | 36, 8, 13 | 36, 8, 13 | matched |
-| Address box: text | site only, quiet grey | site only, secondary label colour | matched |
+| Window buttons: centres from the left, centre below the top | 19.4, 39.4, 59.3; 23.5 | 20, 40, 60; 23.5 | matched |
+| Window button size | 12 | 14 | set by macOS 26, not by Dia |
+| Sidebar toggle icon: centre from the left, width | 86.8, 18.7 | 87, 18 | matched |
+| Back, Forward, Reload: centres from the sidebar's right edge, icon width | 90, 56, 22; 15, 14, 14 | 89.5, 55.5, 21.5; 15, 15, 14 | matched |
+| Address box: top, height, side inset | 45, 36, 8 | 45, 36, 8 | matched |
+| Address text: left edge, font | 20.7, 13 pt regular | 21, 13 pt regular | matched |
 | Gap from address box to favourites | 8 | 8 | matched |
-| Favourite tile height, gap | 47, 8 | 47, 8 | matched |
+| Favourite tile height, gap, icon | 46 to 47, 8, 16 | 47, 8, 16 | matched |
 | Sidebar side padding | 8 | 8 | matched |
 | Tab row pitch, highlight height, radius | 41, 35, 10 | 41, 35, 10 | matched |
-| Back, Forward, Reload: spacing, distance of Reload from the sidebar's right edge | 34, 22 | up to 34 (less in a narrow sidebar), 23 | matched in a sidebar 227 or wider |
+| Tab row favicon: left edge, size | 17.3, 16 to 17 | 17 to 18.5, 16 | matched |
+| Tab title: left edge, font | 43.6, 14 pt regular | 43.5, 14 pt regular | matched |
+| "New Tab" row label | "New Tab" | "New Tab" | matched |
 | Page card margin top, right, bottom; radius | 9.5, 10, 10; 6 to 7 | 10, 10, 10; 6 | matched |
-| Command bar width, radius | 765.5, 12 | 765, 12 | matched |
-| Command bar input area, text size | 63.5, 18 | 63.5, 18 | matched |
-| Command bar row pitch | 50 | 50 | matched |
+| Command bar width, corner radius | 765.5, 12 | 765, 12 | matched |
+| Command bar input area height; divider | 63.5; hairline inset 11.5 | 63.5; hairline inset 11.5 | matched |
+| Command bar input: text centre below the top, text left edge, icon centre | 31.7, 52.3, 31.7 | 31.7, 52.3, 32 | matched |
+| Command bar input text; placeholder | 18 pt; "Search or Enter URL..." medium | 18 pt; the same, medium | matched |
+| Command bar rows: first row top, pitch, height | 70, 50, 46 | 70, 50, 46 | matched |
+| Command bar rows: side inset, radius, text size | 10, 6.5, 14 | 10, 6.5, 14 | matched |
+| Command bar edge | half-point grey line | half-point line | matched |
+| Command bar shadow | large and soft | Dia's own large soft shadow, lighter than Arc's | close |
 | Command bar vertical position | centred in the window for a 5-row list | same rule | matched |
 | Command bar horizontal position | centred on the **window** | centred on the **page area** | owner's choice 2026-12-27; one line in `CommandBarCenter.m` switches it back |
-| Window buttons: centre below window top, first centre from left, spacing | 23.5, 20, 20 | 26, 25, 23 | not matched |
-| Sidebar toggle icon centre from left | 87 | 105 | not matched |
-| Tab title text size, text left edge | about 14, 43 | 13, 38 | not matched |
-| Row favicon left edge | 17 | 17 | matched |
+
+## Colours
+
+Dia has Arc's theme wash built in, so no tweak is needed. **Settings → Profiles → (your profile) → Theme Color**: pick one of the eight colours, then click the selected colour again and turn the knob that appears up to the ★. At full intensity the sidebar becomes a vivid gradient in that colour, and the address box, tiles, selected tab and command bar all take their colour from it, as in Arc. The dev copy is set to purple at full intensity to compare with the owner's Arc screenshot.
+
+What stays different in colour: Arc's command bar in light mode was an opaque near-white sheet with the selected row in the Space's colour; Dia's bar is tinted by the theme, with a lighter patch for the selected row. The owner asked on 2026-12-27 not to spend more effort on colours for now.
 
 ## What is still different, most noticeable first
 
-1. **Command bar colours.** Arc's bar is an opaque light sheet (`#F8F8F8`) with a selected row in the Space's colour and a large soft shadow; Dia's is a dark tinted sheet with a grey selected row. Dia draws these itself.
-2. **Command bar rows.** Arc shows "Switch to Tab" with an arrow button on the right of open-tab rows. Dia has no such control.
-3. **Sidebar sections.** Arc has a Space name with an icon, pinned tabs and folders above a hairline, then "+ New Tab". Dia has "Recents" and "+ New". Renaming Dia's labels is possible; Arc's Spaces are a feature, not a look.
-4. **Sidebar bottom bar.** Arc has archive, Space dots and "+" along the bottom. Dia has nothing there.
-5. **Window buttons and toggle position** (table above): 2.5 points lower and 5 further right than Arc's.
-6. **Tab title size** (13 against about 14) and text position (5 points further left).
-7. **Theme colour.** Arc washes the whole window in the Space's colour. Dia has its own theme tint (the dev copy shows a dark blue-grey); choosing a colour in Dia's own settings gets close.
-8. **Dia's New Tab page** still appears when a tab is opened some other way, with its chat, note, schedule and autopilot tiles.
-9. **Little Arc.** Not started.
+Looks:
+
+1. **Sidebar section label.** Arc shows the Space's name with its icon, text starting at 44; Dia shows "Recents" starting at 20, with no icon.
+2. **Selected tab patch.** Arc's is flat; Dia's has slightly brighter edges.
+3. **Window button size.** 14 points on macOS 26 against Arc's 12 (Arc screenshots are from older macOS). Set by the system.
+4. **Window corner radius.** macOS 26 windows have rounder corners than the macOS Arc ran on.
+5. **Favourite tiles** stretch to fill the row (3 tiles are wider than Arc's 4). Arc did the same; with 4 or more favourites they match.
+6. **Command bar shadow** is lighter than Arc's.
+
+Features (not looks, not started):
+
+7. **"Switch to Tab"** label and arrow button on command bar rows for tabs that are already open.
+8. **Suggestions in an empty command bar.** Arc lists open tabs as soon as the bar opens; Dia's bar is empty until something is typed.
+9. **Pinned tabs and folders above a hairline**, as Arc's Spaces had.
+10. **Sidebar bottom bar** (archive, Space dots, "+").
+11. **Dia's New Tab page** still appears when a tab is opened some other way.
+12. **Little Arc.**
 
 ## Arc measurements (points)
 
