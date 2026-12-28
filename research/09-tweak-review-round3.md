@@ -161,3 +161,30 @@ The interplay with `newTabCommandBar` is sound: no stale mark survives a switch 
 9. Whether Dia has more than two section labels, and whether anything sits above the first one in the list's coordinates (S11).
 10. The exact menu titles (the ellipsis character in "Show History…" and "New Profile…", "Open Profile Switcher" under Window), and their state in an incognito window.
 11. Right-to-left, a 1x display, and a themed or incognito sidebar's appearance for the new views were reasoned about, not seen.
+
+## Outcome (2026-12-28, after the review)
+
+"Changed" means the code was changed as the finding suggests and compiles; it says nothing about having been seen working. What was actually exercised afterwards is listed under the table.
+
+| Finding | What was done |
+|---|---|
+| S1 | Changed in the core, and exercised: with `sidebarBottomBar` on and `sidebarAddress` off, the tab area kept its 44 points on first layout, after opening a tab, and after hiding and showing the sidebar |
+| S2 | Changed (one `Usable` test; `SwitchTo` reports whether it did anything; Return lists again and retries once, else goes to Dia). The case of a tab changing while listed was not reproduced |
+| S3 | Changed (the mark is compared with what the row says at the moment of use). A stale mark was not reproduced |
+| S4 | Exercised with real clicks (dev window in front): a click on a marked suggestion went to the tab and made no tab (8 before, 8 after). Changed so that only a plain single left click is taken; modifier clicks were not tried |
+| S5 | Changed (one shared rule, `ALSidebarBottomBarFits`, for both the bar and the room; bar hidden in an unknown layout). A narrow or short sidebar was not tried |
+| S6 | Changed (the sidebar is asked once per turn of the run loop). Not measured |
+| S7 | Changed (Dia's inset and ours both remembered). Not reproduced |
+| S8 | Changed (the key handler checks the text itself). Not reproduced |
+| S9 | Changed (only the bar's buttons take clicks). Dragging the sidebar's edge at the bar was not tried |
+| S10 | Changed (the tweak installs only if the tab row's title and press are Dia's own methods); it still installs on Dia 1.63.0 |
+| S11 | Restore now asks Dia to redraw; comment corrected. A folded section shown as a bare hairline is accepted |
+| S12 | Header comments corrected; the list drops its rows when the bar closes |
+| S13 | `SwitchTo` sends the message instead of calling the saved original; icons are not taken from hidden views; our views are recognised by class. The rest accepted |
+
+Exercised in the dev copy after these changes:
+- With the dev window in front (real click paths): click on "+ New Tab" opens the bar; click on a marked suggestion switches without making a tab; double-click on empty sidebar space opens the bar.
+- With the dev window in the background (keys and our own buttons): ⌘T shows the list; Down then Return switches (tab count unchanged); typing an open tab's name shows the badge; ⌘L then an address and Return loads in the same tab after a switch (tab count unchanged); the History button opens History; ⌘T on Dia's New Tab page makes no tab; ⌘T then Escape makes no tab; typing an open tab's name then Return switches to it (tab count unchanged); the Back and Forward buttons move between two different pages.
+- `tests/run.sh`: 60 passed, 0 failed.
+
+Not exercised after these changes: the "+" menu, the profile dot, incognito and split view with the new tweaks' fixes, light appearance.
