@@ -165,10 +165,13 @@ static NSView *FindView(NSView *root, Class cls) {
     return nil;
 }
 
+static IMP gMainWindow; // set by quiet mode, which replaces -[NSApplication mainWindow]
+
 static NSWindow *MainBrowserWindow(void) {
     for (NSWindow *w in NSApp.windows)
         if (w.visible && [NSStringFromClass(w.class) isEqualToString:@"Window.PlatformWindow"]) return w;
-    return NSApp.mainWindow;
+    // AppKit's own answer, never quiet mode's replacement (which calls back here).
+    return gMainWindow ? ((NSWindow *(*)(id, SEL))gMainWindow)(NSApp, @selector(mainWindow)) : NSApp.mainWindow;
 }
 
 static void Note(NSString *text) {
@@ -316,7 +319,7 @@ static void Constraints(NSString *className) {
 // tests do not take over the screen. Dia asks the app for its key and main
 // window; while the dev copy is not the active app those are nil, so the
 // browser window is reported in their place. Dev builds only.
-static IMP gKeyWindow, gMainWindow;
+static IMP gKeyWindow;
 static NSWindow *QuietKeyWindow(id self, SEL _cmd) {
     return ((NSWindow *(*)(id, SEL))gKeyWindow)(self, _cmd) ?: MainBrowserWindow();
 }
@@ -348,11 +351,19 @@ static void ContextMenu(NSString *arg) {
     NSInteger index = 0;
     NSRange hash = [arg rangeOfString:@"#"];
     if (hash.location != NSNotFound) { index = [[arg substringFromIndex:hash.location + 1] integerValue]; arg = [arg substringToIndex:hash.location]; }
+    // "<class>@<title>": the first view of that class whose accessibility title is exactly the text.
+    NSString *wanted = nil;
+    NSRange at = [arg rangeOfString:@"@"];
+    if (at.location != NSNotFound) { wanted = [arg substringFromIndex:at.location + 1]; arg = [arg substringToIndex:at.location]; }
     NSString *className = arg;
     NSWindow *w = MainBrowserWindow();
     NSMutableArray *all = [NSMutableArray array];
     CollectViews(w.contentView.superview ?: w.contentView, NSClassFromString(className), all);
     NSView *v = index < (NSInteger)all.count ? all[index] : nil;
+    if (wanted) {
+        v = nil;
+        for (NSView *each in all) if ([[each accessibilityTitle] isEqualToString:wanted]) { v = each; break; }
+    }
     NSMutableString *out = [NSMutableString string];
     if (v) {
         NSPoint p = [v convertPoint:NSMakePoint(NSMidX(v.bounds), NSMidY(v.bounds)) toView:nil];
@@ -397,6 +408,15 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
             else if ([verb isEqualToString:@"layers"]) Layers(arg);
             else if ([verb isEqualToString:@"quiet"]) Quiet();
+            else if ([verb isEqualToString:@"hit"]) { // "hit x y": which view a click at that window point would reach
+                NSArray *xy = [arg componentsSeparatedByString:@" "];
+                NSWindow *w = MainBrowserWindow();
+                NSView *root = w.contentView.superview ?: w.contentView;
+                NSView *v = xy.count == 2 ? [root hitTest:NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue])] : nil;
+                NSMutableString *out = [NSMutableString string];
+                for (; v; v = v.superview) [out appendFormat:@"%@ %@\n", NSStringFromClass(v.class), NSStringFromRect(v.frame)];
+                Note(out.length ? out : @"nothing\n");
+            }
             else if ([verb isEqualToString:@"ctxmenu"]) ContextMenu(arg);
             else if ([verb isEqualToString:@"focus"]) { // "focus <class>": make the first view of that class the first responder
                 NSWindow *w = MainBrowserWindow();
