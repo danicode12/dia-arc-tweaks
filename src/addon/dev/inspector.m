@@ -408,6 +408,19 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
             else if ([verb isEqualToString:@"layers"]) Layers(arg);
             else if ([verb isEqualToString:@"quiet"]) Quiet();
+            else if ([verb isEqualToString:@"press"]) { // "press <class>@<title>": accessibility press on the first such view with that title
+                NSRange at = [arg rangeOfString:@"@"];
+                if (at.location != NSNotFound) {
+                    NSWindow *w = MainBrowserWindow();
+                    NSMutableArray *all = [NSMutableArray array];
+                    CollectViews(w.contentView.superview ?: w.contentView, NSClassFromString([arg substringToIndex:at.location]), all);
+                    for (NSView *each in all)
+                        if ([[each accessibilityTitle] isEqualToString:[arg substringFromIndex:at.location + 1]]) { [each accessibilityPerformPress]; break; }
+                }
+            }
+            else if ([verb isEqualToString:@"closewin"]) { // "closewin <window id>": close that window, as its close button would
+                for (NSWindow *w in NSApp.windows) if (w.windowNumber == arg.integerValue) { [w performClose:nil]; break; }
+            }
             else if ([verb isEqualToString:@"ax"]) { // "ax <class>": the accessibility children of the first view of that class
                 NSWindow *w = MainBrowserWindow();
                 NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
