@@ -9,7 +9,9 @@
 // Back and Forward are dimmed when Dia's own menu items are disabled.
 //
 // Adds: three views of our own to the sidebar header, and one observer for
-// window updates (to dim the buttons; at most twice a second).
+// window updates. After each event a window handles, the buttons are placed
+// again (a few frame comparisons) and Dia's controls under them re-faded;
+// Back and Forward are re-dimmed at most twice a second.
 // Touches: the transparency of the header controls under the buttons; the
 // main menu (read, and to trigger "Refresh"); Dia's actions navigateTabBack:
 // and navigateTabForward: (nothing happens if Dia no longer has them).
@@ -18,7 +20,7 @@
 #import <objc/runtime.h>
 
 static const char *kContainerClass = "_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView";
-static const CGFloat kMaxPitch = 34, kMinPitch = 22, kRightInset = 6, kButtonHeight = 28, kMinWidth = 170;
+static const CGFloat kMaxPitch = 34, kMinPitch = 22, kRightInset = 5, kButtonHeight = 28, kMinWidth = 170;
 
 static IMP gHeaderLayout;
 static NSHashTable<NSView *> *gBars;
@@ -43,7 +45,7 @@ typedef NS_ENUM(NSInteger, ALNavKind) { ALNavBack, ALNavForward, ALNavReload };
         NSString *symbol = kind == ALNavBack ? @"arrow.left" : kind == ALNavForward ? @"arrow.right" : @"arrow.clockwise";
         NSString *label = kind == ALNavBack ? @"Back" : kind == ALNavForward ? @"Forward" : @"Reload";
         NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
-        image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium]];
+        image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:16 weight:NSFontWeightSemibold]];
         _icon = [NSImageView imageViewWithImage:image ?: [NSImage new]];
         _icon.contentTintColor = NSColor.secondaryLabelColor;
         _icon.imageScaling = NSImageScaleNone;
@@ -90,6 +92,8 @@ typedef NS_ENUM(NSInteger, ALNavKind) { ALNavBack, ALNavForward, ALNavReload };
 
 - (BOOL)accessibilityPerformPress {
     @try {
+        // Dia's actions go to the window in front; make that this button's window.
+        if (self.window && self.window != NSApp.keyWindow) [self.window makeKeyAndOrderFront:nil];
         if (self.kind == ALNavReload) return ALSendMenuItem(@"View", @"Refresh");
         NSString *action = self.kind == ALNavBack ? @"navigateTabBack:" : @"navigateTabForward:";
         return [NSApp sendAction:NSSelectorFromString(action) to:nil from:self];
@@ -183,13 +187,15 @@ static void ArrangeHeader(NSView *header) {
     CGFloat width = NSWidth(header.bounds);
     CGFloat leftLimit = toggle ? NSMaxX([header convertRect:toggle.bounds fromView:toggle]) - 4 : width;
     CGFloat pitch = MIN(kMaxPitch, floor((width - kRightInset - leftLimit) / 3));
-    BOOL show = row && toggle && width >= kMinWidth && pitch >= kMinPitch;
+    BOOL leftToRight = header.userInterfaceLayoutDirection != NSUserInterfaceLayoutDirectionRightToLeft; // mirrored layouts keep Dia's header
+    BOOL show = row && toggle && leftToRight && width >= kMinWidth && pitch >= kMinPitch;
     bar.hidden = !show;
     bar.row = row;
     bar.toggle = toggle;
     if (show) {
         CGFloat centre = NSMidY([header convertRect:toggle.bounds fromView:toggle]);
-        bar.frame = NSMakeRect(width - kRightInset - 3 * pitch, round(centre - kButtonHeight / 2), 3 * pitch, kButtonHeight);
+        NSRect frame = NSMakeRect(width - kRightInset - 3 * pitch, round(2 * (centre - kButtonHeight / 2)) / 2, 3 * pitch, kButtonHeight);
+        if (!NSEqualRects(bar.frame, frame)) bar.frame = frame;
         [bar refreshEnabled];
     }
     FadeControlsUnder(header, bar, row, toggle, show);
@@ -230,8 +236,9 @@ static BOOL Install(void) {
             for (NSView *view in gBars.allObjects) {
                 ALNavBar *bar = (ALNavBar *)view;
                 if (bar.window != note.object || !bar.superview) continue;
-                FadeControlsUnder(bar.superview, bar, bar.row, bar.toggle, !bar.hidden);
-                [bar refreshEnabled];
+                // Arranged again here, cheaply, because another tweak may move
+                // the header's row after our own pass over it.
+                ArrangeHeader(bar.superview);
             }
         } @catch (NSException *exception) {
             ALLog(@"sidebarNavButtons: %@", exception.reason);
