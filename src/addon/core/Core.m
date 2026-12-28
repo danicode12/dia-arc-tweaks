@@ -36,6 +36,9 @@ void ALLog(NSString *format, ...) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ log = os_log_create("dev.arclook", "addon"); });
     os_log(log, "%{public}@", line);
+#ifdef ARCLOOK_DEV
+    fprintf(stderr, "arclook: %s\n", line.UTF8String); // the dev harness keeps stderr in build/dev/io
+#endif
 }
 
 Class ALClass(const char *name) {
@@ -123,6 +126,32 @@ void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right) {
 }
 
 void ALShiftTop(NSView *view, CGFloat delta) { ALInsetFrame(view, delta, 0, 0); }
+
+static char kMoveOurs, kMoveTheirs;
+
+void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh);
+
+void ALMoveFrame(NSView *view, CGFloat dx, CGFloat dy) { ALAdjustFrame(view, dx, dy, 0, 0); }
+
+NSRect ALDiaFrame(NSView *view) {
+    if (!view) return NSZeroRect;
+    NSValue *ours = objc_getAssociatedObject(view, &kMoveOurs);
+    NSValue *theirs = objc_getAssociatedObject(view, &kMoveTheirs);
+    return (ours && theirs && NSEqualRects(ours.rectValue, view.frame)) ? theirs.rectValue : view.frame;
+}
+
+void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh) {
+    if (!view) return;
+    NSValue *ours = objc_getAssociatedObject(view, &kMoveOurs);
+    NSValue *theirs = objc_getAssociatedObject(view, &kMoveTheirs);
+    NSRect base = view.frame;
+    // Still the frame we set last time: start again from the one Dia gave it.
+    if (ours && theirs && NSEqualRects(ours.rectValue, base)) base = theirs.rectValue;
+    NSRect want = NSMakeRect(NSMinX(base) + dx, NSMinY(base) + dy, MAX(0, NSWidth(base) + dw), MAX(0, NSHeight(base) + dh));
+    objc_setAssociatedObject(view, &kMoveTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kMoveOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!NSEqualRects(view.frame, want)) view.frame = want;
+}
 
 static NSMutableSet<NSString *> *gInstalled;
 

@@ -66,4 +66,17 @@ void ALShiftTop(NSView *view, CGFloat delta);
 // The same, with the left and right edges moved inwards as well.
 void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right);
 
+// Moves a view by (dx, dy) in its parent's coordinates without resizing it.
+// Safe to call after every layout pass, like ALShiftTop. Use one or the
+// other on a view, not both.
+void ALMoveFrame(NSView *view, CGFloat dx, CGFloat dy);
+
+// The frame Dia last gave a view that ALMoveFrame or ALAdjustFrame may have
+// moved: the remembered one while the view still has ours, else its frame.
+// Changes nothing.
+NSRect ALDiaFrame(NSView *view);
+
+// The same as ALMoveFrame, also changing the size by (dw, dh).
+void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh);
+
 NS_ASSUME_NONNULL_END
