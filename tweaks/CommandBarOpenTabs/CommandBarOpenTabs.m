@@ -6,8 +6,9 @@
 //  - While the bar is empty (after ⌘T), it lists up to five open tabs, each
 //    with "Switch to Tab". Up and Down move through them; Return or a click
 //    goes to the tab; typing brings back Dia's suggestions.
-// Needs the Arc-style command bar (plainCommandBar), which sizes the bar; and
-// the tabs must be in the sidebar. Otherwise the bar is as Dia has it.
+// The list needs the Arc-style command bar (plainCommandBar), which sizes the
+// bar; "Switch to Tab" on suggestions works without it. The tabs must be in
+// the sidebar (not the horizontal strip); otherwise the bar is as Dia has it.
 //
 // How: the open tabs are the rows of the sidebar's tab list, asked through
 // AppKit's accessibility interface (title, whether it is the current tab,
@@ -21,11 +22,16 @@
 // Adds: a list view of our own inside the bar; a small label-and-arrow view
 // in suggestion rows.
 // Touches: the right-hand inset of a suggestion row that offers the switch.
+// Takes over, in the floating bar only: Return on a row that offers the
+// switch; Up, Down and Return while our list shows; a plain click on a
+// suggestion row that offers the switch. Everything else goes to Dia.
 // Reads: the titles and icons of the tabs shown in the sidebar, and the title
-// of each suggestion row, to compare the two and to show the list. Nothing is
-// kept after the bar closes, logged or sent. No network.
+// of each suggestion row, to compare the two and to show the list. Our list
+// forgets its rows when the bar closes; a suggestion row remembers the one
+// title it matched until Dia reuses it. Nothing is logged or sent. No network.
 #import "ArcLook.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static const char *kPanelClass = "_TtCC14DynamicPopover28DynamicPopoverViewControllerP33_AB0357A1429F4D6D7F128058B713C93F8RootView";
 static const char *kTabListClass = "_TtCC7TabList11TabListView14CollectionView";
@@ -58,14 +64,30 @@ static NSTextView *TextViewIn(NSView *container) {
 }
 
 // The sidebar's rows for open tabs in this window, in the sidebar's order.
+// Asked once per turn of the run loop and per window: every suggestion row
+// asks during one layout pass.
+static NSArray<NSView *> *AskOpenTabs(NSWindow *window);
+static NSArray<NSView *> *gTabs;
+static __weak NSWindow *gTabsWindow;
+
 static NSArray<NSView *> *OpenTabs(NSWindow *window) {
+    if (!window) return @[];
+    if (gTabs && gTabsWindow == window) return gTabs;
+    BOOL scheduled = gTabs != nil;
+    gTabs = AskOpenTabs(window);
+    gTabsWindow = window;
+    if (!scheduled) dispatch_async(dispatch_get_main_queue(), ^{ gTabs = nil; });
+    return gTabs;
+}
+
+static NSArray<NSView *> *AskOpenTabs(NSWindow *window) {
     NSView *root = window.contentView.superview ?: window.contentView;
     NSView *list = Find(root, kTabListClass);
     Class tabClass = ALClass("TabUI.TabView");
     if (!list || !tabClass) return @[];
     NSMutableArray<NSView *> *tabs = [NSMutableArray array];
     for (id child in list.accessibilityChildren) {
-        if (![child isKindOfClass:tabClass] || ![child respondsToSelector:@selector(accessibilityPerformPress)]) continue;
+        if (![child isKindOfClass:tabClass] || ![(NSView *)child window]) continue;
         NSString *title = [child accessibilityTitle];
         if ([title isKindOfClass:NSString.class] && title.length) [tabs addObject:child];
     }
@@ -80,7 +102,8 @@ static BOOL IsCurrentTab(NSView *tab) {
 // The tab's icon as its row shows it: a 16 point image view.
 static NSImage *IconOf(NSView *tab, int depth) {
     for (NSView *sub in tab.subviews) {
-        if ([sub isKindOfClass:NSImageView.class] && !sub.hidden && fabs(NSWidth(sub.frame) - 16) < 1 && fabs(NSHeight(sub.frame) - 16) < 1) {
+        if (sub.hidden) continue; // nor anything inside a hidden view (a close button, say)
+        if ([sub isKindOfClass:NSImageView.class] && fabs(NSWidth(sub.frame) - 16) < 1 && fabs(NSHeight(sub.frame) - 16) < 1) {
             NSImage *image = ((NSImageView *)sub).image;
             if (image) return image;
         }
@@ -110,22 +133,29 @@ static ALTabTarget *TargetFor(NSView *tab) {
     return target;
 }
 
-// Closes the bar the way Escape does, then presses the tab's row.
-static void SwitchTo(ALTabTarget *target, NSView *panel) {
+// Whether the row is still there and still the tab it was when offered.
+static BOOL Usable(ALTabTarget *target) {
     NSView *tab = target.tab;
-    if (!tab || !tab.window || ![tab.accessibilityTitle isEqualToString:target.title]) return;
+    return tab && tab.window && target.title.length && [tab.accessibilityTitle isEqualToString:target.title];
+}
+
+// Closes the bar the way Escape does, then presses the tab's row. NO, having
+// done nothing, if the row is not usable.
+static BOOL SwitchTo(ALTabTarget *target, NSView *panel) {
+    if (!Usable(target)) return NO;
     NSView *container = Find(panel, "BoostCommandBar.TextContainerView");
     NSTextView *text = TextViewIn(container);
-    if (container && text && gDoCommand)
-        ((BOOL (*)(id, SEL, id, SEL))gDoCommand)(container, @selector(textView:doCommandBySelector:), text, @selector(cancelOperation:));
+    SEL command = @selector(textView:doCommandBySelector:);
+    if (container && text && [container respondsToSelector:command])
+        ((BOOL (*)(id, SEL, id, SEL))objc_msgSend)(container, command, text, @selector(cancelOperation:));
     dispatch_async(dispatch_get_main_queue(), ^{
         @try {
-            NSView *still = target.tab;
-            if (still.window && [still.accessibilityTitle isEqualToString:target.title]) [still accessibilityPerformPress];
+            if (Usable(target) && ![target.tab accessibilityPerformPress]) ALLog(@"commandBarOpenTabs: the tab did not take the press");
         } @catch (NSException *exception) {
             ALLog(@"commandBarOpenTabs: %@", exception.reason);
         }
     });
+    return YES;
 }
 
 #pragma mark - "Switch to Tab" badge
@@ -261,9 +291,7 @@ static void SwitchTo(ALTabTarget *target, NSView *panel) {
 - (BOOL)accessibilityPerformPress {
     @try {
         NSView *panel = PanelOf(self);
-        if (!panel || !self.target) return NO;
-        SwitchTo(self.target, panel);
-        return YES;
+        return panel && self.target && SwitchTo(self.target, panel);
     } @catch (NSException *exception) {
         ALLog(@"commandBarOpenTabs: %@", exception.reason);
         return NO;
@@ -275,6 +303,15 @@ static void SwitchTo(ALTabTarget *target, NSView *panel) {
 @implementation ALTabList
 
 - (BOOL)isFlipped { return YES; }
+
+// The bar has closed: forget the tabs.
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.window) return;
+    for (ALTabRow *row in self.rows) [row removeFromSuperview];
+    self.rows = @[];
+    self.chosen = -1;
+}
 
 - (void)showTabs:(NSArray<NSView *> *)tabs {
     // Same tabs as before: keep the rows and the choice.
@@ -402,25 +439,45 @@ static void MarkCell(NSView *cell) {
     // The row's own contents stop short of the badge.
     NSStackView *stack = nil;
     for (NSView *sub in cell.subviews) if ([sub isKindOfClass:NSStackView.class]) { stack = (NSStackView *)sub; break; }
-    NSNumber *theirs = objc_getAssociatedObject(cell, &kInsetKey); // Dia's right-hand inset, remembered while ours is in place
+    // Dia's right-hand inset and ours, remembered while ours is in place.
+    NSArray<NSNumber *> *insets = objc_getAssociatedObject(cell, &kInsetKey);
     if (target) {
         NSRect frame = badge.frame;
         CGFloat y = (NSHeight(cell.bounds) - NSHeight(frame)) / 2;
         frame.origin = NSMakePoint(NSWidth(cell.bounds) - kTileRight - NSWidth(frame), round(y));
         if (!NSEqualRects(badge.frame, frame)) badge.frame = frame;
         badge.strong = cell.superview && [cell.superview isKindOfClass:NSTableRowView.class] && ((NSTableRowView *)cell.superview).selected;
-        if (stack && !theirs) {
-            NSEdgeInsets insets = stack.edgeInsets;
-            objc_setAssociatedObject(cell, &kInsetKey, @(insets.right), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            insets.right += NSWidth(frame) + kTileRight;
-            stack.edgeInsets = insets;
+        if (stack) {
+            NSEdgeInsets now = stack.edgeInsets;
+            // Anything other than the value we set is Dia's (first time, or set again on reuse).
+            if (insets.count != 2 || fabs(now.right - insets[1].doubleValue) > 0.01) {
+                CGFloat ours = now.right + NSWidth(frame) + kTileRight;
+                objc_setAssociatedObject(cell, &kInsetKey, @[@(now.right), @(ours)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                now.right = ours;
+                stack.edgeInsets = now;
+            }
         }
-    } else if (stack && theirs) {
-        NSEdgeInsets insets = stack.edgeInsets;
-        insets.right = theirs.doubleValue;
-        stack.edgeInsets = insets;
+    } else if (insets.count == 2) {
+        NSEdgeInsets now = stack.edgeInsets;
+        if (stack && fabs(now.right - insets[1].doubleValue) < 0.01) { // still ours: give Dia's back
+            now.right = insets[0].doubleValue;
+            stack.edgeInsets = now;
+        }
         objc_setAssociatedObject(cell, &kInsetKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+}
+
+// The switch a suggestion row offers right now, or nil: the mark it got at
+// its last layout must still match what the row says and a usable tab.
+static ALTabTarget *TargetOfCell(NSView *cell) {
+    ALTabTarget *target = cell ? objc_getAssociatedObject(cell, &kTabKey) : nil;
+    if (!target) return nil;
+    if (!Usable(target) || ![TitleOfCell(cell) isEqualToString:target.title]) {
+        MarkCell(cell); // out of date: mark it again from what it says now
+        target = objc_getAssociatedObject(cell, &kTabKey);
+        if (!Usable(target) || ![TitleOfCell(cell) isEqualToString:target.title]) return nil;
+    }
+    return target;
 }
 
 // The suggestion Dia has highlighted, if it offers the switch.
@@ -430,8 +487,7 @@ static ALTabTarget *HighlightedTarget(NSView *panel) {
     if (![table isKindOfClass:NSTableView.class]) return nil;
     NSInteger row = table.selectedRow;
     if (row < 0 || row >= table.numberOfRows) return nil;
-    NSView *cell = [table viewAtColumn:0 row:row makeIfNecessary:NO];
-    return cell ? objc_getAssociatedObject(cell, &kTabKey) : nil;
+    return TargetOfCell([table viewAtColumn:0 row:row makeIfNecessary:NO]);
 }
 
 #pragma mark - Hooks
@@ -451,16 +507,23 @@ static BOOL DoCommand(NSView *self, SEL _cmd, NSTextView *text, SEL command) {
     @try {
         NSView *panel = PanelOf(self);
         ALTabList *list = ListIn(panel);
-        if (panel && list && !list.hidden && list.superview && list.rows.count) {
+        BOOL typing = [text isKindOfClass:NSTextView.class] && (text.string.length > 0 || text.hasMarkedText);
+        if (panel && list && !list.hidden && list.superview && list.rows.count && typing) {
+            UpdateList(panel); // text arrived without telling us (Dia filled it in): the list goes
+        } else if (panel && list && !list.hidden && list.superview && list.rows.count) {
             if (command == @selector(moveDown:)) { [list choose:list.chosen + 1]; return YES; }
             if (command == @selector(moveUp:)) { [list choose:list.chosen - 1]; return YES; }
             if (command == @selector(insertNewline:) && list.chosen >= 0 && list.chosen < (NSInteger)list.rows.count) {
-                SwitchTo(list.rows[list.chosen].target, panel);
-                return YES;
+                NSInteger chosen = list.chosen;
+                if (SwitchTo(list.rows[chosen].target, panel)) return YES;
+                // That tab has changed since it was listed: list again and try the same place once.
+                gTabs = nil;
+                UpdateList(panel);
+                if (!list.hidden && chosen < (NSInteger)list.rows.count && SwitchTo(list.rows[chosen].target, panel)) return YES;
             }
-        } else if (panel && command == @selector(insertNewline:)) {
+        } else if (panel && command == @selector(insertNewline:) && !([text isKindOfClass:NSTextView.class] && text.hasMarkedText)) {
             ALTabTarget *target = HighlightedTarget(panel);
-            if (target.tab.window) { SwitchTo(target, panel); return YES; }
+            if (target && SwitchTo(target, panel)) return YES;
         }
     } @catch (NSException *exception) {
         ALLog(@"commandBarOpenTabs: %@", exception.reason);
@@ -475,9 +538,12 @@ static void CellLayout(NSView *self, SEL _cmd) {
 
 static void CellMouseDown(NSView *self, SEL _cmd, NSEvent *event) {
     @try {
-        NSView *panel = PanelOf(self);
-        ALTabTarget *target = panel ? objc_getAssociatedObject(self, &kTabKey) : nil;
-        if (target.tab.window && [target.tab.accessibilityTitle isEqualToString:target.title]) { SwitchTo(target, panel); return; }
+        // Only a plain single left click; anything with a modifier key is Dia's.
+        NSEventModifierFlags keys = NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift;
+        BOOL plain = [event isKindOfClass:NSEvent.class] && event.type == NSEventTypeLeftMouseDown && !(event.modifierFlags & keys);
+        NSView *panel = plain ? PanelOf(self) : nil;
+        ALTabTarget *target = panel ? TargetOfCell(self) : nil;
+        if (target && SwitchTo(target, panel)) return;
     } @catch (NSException *exception) {
         ALLog(@"commandBarOpenTabs: %@", exception.reason);
     }
@@ -501,6 +567,12 @@ static const ALRequirement kNeeds[] = {
 
 static BOOL Install(void) {
     Class container = ALClass("BoostCommandBar.TextContainerView"), cell = ALClass("BoostCommandBar.SuggestionTableViewCell");
+    // The tab row's title and press must be Dia's own, not what every AppKit control answers.
+    Class tab = ALClass("TabUI.TabView");
+    for (NSString *name in @[@"accessibilityTitle", @"accessibilityPerformPress"]) {
+        SEL sel = NSSelectorFromString(name);
+        if (class_getInstanceMethod(tab, sel) == class_getInstanceMethod(NSControl.class, sel)) return NO;
+    }
     if (!(ALHook(ALClass("BoostCommandBar.RootView"), @selector(layout), (IMP)BarLayout, &gBarLayout) &&
           ALHook(container, @selector(textDidChange:), (IMP)TextChanged, &gTextChanged) &&
           ALHook(container, @selector(textView:doCommandBySelector:), (IMP)DoCommand, &gDoCommand) &&
