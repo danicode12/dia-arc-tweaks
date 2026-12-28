@@ -14,7 +14,8 @@
 // Known limit: the bar cannot be dragged or resized by hand while this is on.
 //
 // Touches: the frame of one panel view, the corner radius of the layers
-// that frame the bar, and the outline of the bar's sheet and shadow.
+// that frame the bar, and the outline, colour and radius of the bar's sheet
+// and shadow.
 // Reads nothing. No network.
 #import "ArcLook.h"
 #import <QuartzCore/QuartzCore.h>
@@ -128,7 +129,7 @@ static void ReshapeShadow(NSView *view) {
         if (layer.shadowPath) {
             CGPathRef path = RoundedLike(layer.shadowPath, view.bounds);
             if (path) { SetWithoutAnimation(^{ layer.shadowPath = path; }); CGPathRelease(path); }
-            // Arc's shadow is darker and wider than Dia's (black at 12%, radius 24).
+            // Dia's shadow is black at 12% with radius 24; Arc's was darker and wider.
             CGFloat alpha = layer.shadowColor ? CGColorGetAlpha(layer.shadowColor) : 0;
             if (layer.shadowOpacity > 0.5 && alpha > 0.05 && alpha < kShadowAlpha - 0.01 && layer.shadowRadius >= 16) {
                 SetWithoutAnimation(^{

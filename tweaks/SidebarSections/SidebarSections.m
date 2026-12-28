@@ -2,7 +2,7 @@
 //  - The first label in the list ("Pinned" when tabs are pinned as rows, else
 //    "Recents") gets a small icon at the left with its text beside it, like
 //    Arc's Space name.
-//  - A label further down (the "Recents" label under pinned tabs) becomes
+//  - Every label further down (the "Recents" label under pinned tabs) becomes
 //    Arc's hairline divider between pinned tabs and today's tabs: the text is
 //    faded out and a thin line is drawn in its place. Clicking there still
 //    folds the section, as in Dia.
@@ -43,7 +43,7 @@ static BOOL InSidebarList(NSView *view) {
 static void SetFaded(NSView *view, BOOL faded) {
     BOOL was = [objc_getAssociatedObject(view, &kFadedKey) boolValue];
     if (faded && view.alphaValue != 0) view.alphaValue = 0;
-    if (!faded && was) view.alphaValue = 1;
+    if (!faded && was) { view.alphaValue = 1; view.superview.needsDisplay = YES; } // Dia then sets its own value again
     if (faded != was) objc_setAssociatedObject(view, &kFadedKey, @(faded), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
