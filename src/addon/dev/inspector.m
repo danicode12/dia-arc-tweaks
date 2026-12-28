@@ -236,6 +236,8 @@ static void Click(NSString *arg) {
     if (parts.count < 2) return;
     NSWindow *w = MainBrowserWindow();
     BOOL queued = NO; // other windows may track the mouse in their own loop, so their events go through the queue
+    // "click q x y": through the event queue in the browser window too (for controls that track the mouse themselves).
+    if ([parts[0] isEqualToString:@"q"]) { queued = YES; parts = [parts subarrayWithRange:NSMakeRange(1, parts.count - 1)]; if (parts.count < 2) return; }
     // "click @Preferences x y": the first visible window whose class name contains the text.
     if ([parts[0] hasPrefix:@"@"]) {
         for (NSWindow *other in NSApp.windows)
