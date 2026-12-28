@@ -18,6 +18,7 @@
 //   open <url>         hand a URL to the app, as clicking a link in another app would
 // After each batch it writes the batch number to ack.
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -69,9 +70,9 @@ static void DumpView(NSView *v, int depth, NSMutableString *out) {
 static void Dump(void) {
     NSMutableString *out = [NSMutableString string];
     for (NSWindow *w in NSApp.windows) {
-        [out appendFormat:@"WINDOW %@ title=\"%@\" frame=%@ visible=%d level=%ld style=%lx\n",
+        [out appendFormat:@"WINDOW %@ title=\"%@\" frame=%@ visible=%d level=%ld style=%lx id=%ld\n",
          NSStringFromClass(w.class), w.title, NSStringFromRect(w.frame), w.visible, (long)w.level,
-         (unsigned long)w.styleMask];
+         (unsigned long)w.styleMask, (long)w.windowNumber];
         NSView *root = w.contentView.superview ?: w.contentView;
         if (root) DumpView(root, 1, out);
     }
@@ -174,6 +175,42 @@ static void Note(NSString *text) {
     [text writeToFile:[gDir stringByAppendingPathComponent:@"note.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+static NSString *ColorText(CGColorRef c) {
+    if (!c) return @"-";
+    NSColor *n = [[NSColor colorWithCGColor:c] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!n) return @"?";
+    return [NSString stringWithFormat:@"#%02X%02X%02X/%.2f", (int)lround(n.redComponent * 255),
+            (int)lround(n.greenComponent * 255), (int)lround(n.blueComponent * 255), n.alphaComponent];
+}
+
+static void DumpLayer(CALayer *l, int depth, NSMutableString *out) {
+    if (depth > 9) return;
+    [out appendFormat:@"%*s%@ [%.0f,%.0f %.1fx%.1f] bg=%@ op=%.2f r=%.1f border=%.1f %@ shadow=%.2f rad=%.0f off=%.0f,%.0f %@%@%@%@%@\n",
+     depth * 2, "", NSStringFromClass(l.class), l.frame.origin.x, l.frame.origin.y, l.frame.size.width,
+     l.frame.size.height, ColorText(l.backgroundColor), l.opacity, l.cornerRadius, l.borderWidth,
+     ColorText(l.borderColor), l.shadowOpacity, l.shadowRadius, l.shadowOffset.width, l.shadowOffset.height,
+     l.hidden ? @" HIDDEN" : @"", l.masksToBounds ? @" clips" : @"", l.contents ? @" contents" : @"",
+     l.filters.count ? [NSString stringWithFormat:@" filters=%@", l.filters] : @"",
+     l.delegate ? [NSString stringWithFormat:@" view=%@", NSStringFromClass([(id)l.delegate class])] : @""];
+    if ([l isKindOfClass:CAGradientLayer.class])
+        for (id c in ((CAGradientLayer *)l).colors) [out appendFormat:@"%*s  stop %@\n", depth * 2, "", ColorText((__bridge CGColorRef)c)];
+    if ([l isKindOfClass:CAShapeLayer.class])
+        [out appendFormat:@"%*s  fill %@ stroke %@\n", depth * 2, "", ColorText(((CAShapeLayer *)l).fillColor), ColorText(((CAShapeLayer *)l).strokeColor)];
+    for (CALayer *s in l.sublayers) DumpLayer(s, depth + 1, out);
+}
+
+static void Layers(NSString *className) {
+    Class cls = NSClassFromString(className);
+    NSMutableString *out = [NSMutableString string];
+    for (NSWindow *w in NSApp.windows) {
+        NSView *root = w.contentView.superview ?: w.contentView;
+        NSView *v = cls && root ? FindView(root, cls) : nil;
+        if (v.layer) { DumpLayer(v.layer, 0, out); break; }
+    }
+    if (!out.length) [out appendString:@"no such view\n"];
+    [out writeToFile:[gDir stringByAppendingPathComponent:@"layers.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 static void Call(NSString *arg) {
     NSArray *parts = [arg componentsSeparatedByString:@" "];
     if (parts.count != 2) return;
@@ -194,6 +231,14 @@ static void Click(NSString *arg) {
     NSArray *parts = [arg componentsSeparatedByString:@" "];
     if (parts.count < 2) return;
     NSWindow *w = MainBrowserWindow();
+    BOOL queued = NO; // other windows may track the mouse in their own loop, so their events go through the queue
+    // "click @Preferences x y": the first visible window whose class name contains the text.
+    if ([parts[0] hasPrefix:@"@"]) {
+        for (NSWindow *other in NSApp.windows)
+            if (other.visible && [NSStringFromClass(other.class) containsString:[parts[0] substringFromIndex:1]]) { w = other; queued = YES; break; }
+        parts = [parts subarrayWithRange:NSMakeRange(1, parts.count - 1)];
+        if (parts.count < 2) return;
+    }
     NSPoint p = NSMakePoint([parts[0] doubleValue], [parts[1] doubleValue]);
     NSInteger clicks = parts.count > 2 ? [parts[2] integerValue] : 1;
     for (NSInteger i = 1; i <= clicks; i++) {
@@ -201,7 +246,7 @@ static void Click(NSString *arg) {
             NSEvent *e = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
                                             location:p modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
                                         windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:i pressure:up ? 0 : 1];
-            [NSApp sendEvent:e];
+            if (queued) [NSApp postEvent:e atStart:NO]; else [NSApp sendEvent:e];
         }
     }
 }
@@ -266,6 +311,33 @@ static void Constraints(NSString *className) {
     [out writeToFile:[gDir stringByAppendingPathComponent:@"constraints.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// "quiet": lets the dev copy be driven while it stays behind other apps, so
+// tests do not take over the screen. Dia asks the app for its key and main
+// window; while the dev copy is not the active app those are nil, so the
+// browser window is reported in their place. Dev builds only.
+static IMP gKeyWindow, gMainWindow;
+static NSWindow *QuietKeyWindow(id self, SEL _cmd) {
+    return ((NSWindow *(*)(id, SEL))gKeyWindow)(self, _cmd) ?: MainBrowserWindow();
+}
+static NSWindow *QuietMainWindow(id self, SEL _cmd) {
+    return ((NSWindow *(*)(id, SEL))gMainWindow)(self, _cmd) ?: MainBrowserWindow();
+}
+static BOOL QuietYes(id self, SEL _cmd) { return YES; }
+static void Quiet(void) {
+    if (!gKeyWindow) {
+        // Windows also say they are key, so a first click is not swallowed as an activation click.
+        class_addMethod(NSClassFromString(@"Preferences.PlatformPreferencesWindow"), @selector(isKeyWindow), (IMP)QuietYes, "c@:");
+        class_addMethod(NSClassFromString(@"Preferences.PlatformPreferencesWindow"), @selector(isMainWindow), (IMP)QuietYes, "c@:");
+        Method key = class_getInstanceMethod(NSApplication.class, @selector(keyWindow));
+        Method main = class_getInstanceMethod(NSApplication.class, @selector(mainWindow));
+        gKeyWindow = method_getImplementation(key);
+        gMainWindow = method_getImplementation(main);
+        method_setImplementation(key, (IMP)QuietKeyWindow);
+        method_setImplementation(main, (IMP)QuietMainWindow);
+    }
+    for (NSWindow *w in NSApp.windows) if (w.visible) [w orderBack:nil];
+}
+
 static void Poll(void) {
     NSString *path = [gDir stringByAppendingPathComponent:@"cmd"];
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -291,6 +363,18 @@ static void Poll(void) {
             }
             else if ([verb isEqualToString:@"call"]) Call(arg);
             else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
+            else if ([verb isEqualToString:@"layers"]) Layers(arg);
+            else if ([verb isEqualToString:@"quiet"]) Quiet();
+            else if ([verb isEqualToString:@"focus"]) { // "focus <class>": make the first view of that class the first responder
+                NSWindow *w = MainBrowserWindow();
+                NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
+                if (v) [w makeFirstResponder:v];
+            }
+            else if ([verb isEqualToString:@"type"]) { // "type <text>": insert text into the first responder
+                id r = MainBrowserWindow().firstResponder;
+                if ([r respondsToSelector:@selector(insertText:replacementRange:)]) [r insertText:arg replacementRange:NSMakeRange(NSNotFound, 0)];
+            }
+            else if ([verb isEqualToString:@"makekey"]) [MainBrowserWindow() makeKeyWindow]; // key inside Dia, without bringing Dia in front of other apps
             else if ([verb isEqualToString:@"activate"]) { [NSApp activateIgnoringOtherApps:YES]; [MainBrowserWindow() makeKeyAndOrderFront:nil]; }
             else if ([verb isEqualToString:@"open"]) {
                 id d = NSApp.delegate; NSURL *u = [NSURL URLWithString:arg];
