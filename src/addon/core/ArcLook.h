@@ -87,4 +87,11 @@ void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh)
 // room when that tweak is installed.
 static const CGFloat ALSidebarBottomBarHeight = 44;
 
+// The Arc-style command bar (plainCommandBar) asks this, if set, how tall a
+// list another tweak shows under the input is, in points, for the bar inside
+// `panel`; 0 for none. commandBarOpenTabs sets it. The list starts
+// ALCommandBarListTop points below the top of the bar.
+extern CGFloat (*_Nullable ALCommandBarExtraList)(NSView *panel);
+static const CGFloat ALCommandBarListTop = 68;
+
 NS_ASSUME_NONNULL_END

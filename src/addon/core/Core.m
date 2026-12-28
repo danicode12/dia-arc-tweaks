@@ -155,6 +155,8 @@ void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh)
     if (!NSEqualRects(view.frame, want)) view.frame = want;
 }
 
+CGFloat (*ALCommandBarExtraList)(NSView *panel);
+
 static NSMutableSet<NSString *> *gInstalled;
 
 BOOL ALTweakInstalled(const char *key) {

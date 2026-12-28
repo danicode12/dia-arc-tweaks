@@ -81,6 +81,9 @@ static void SetFrame(NSView *self, SEL _cmd, NSRect frame) {
             if (rows > 0 && rows <= 12 && !list.hidden) {
                 CGFloat listHeight = NSMaxY([table rectOfRow:rows - 1]);
                 if (listHeight > 0) want = kInputArea + kListTopPad + listHeight + kBottomPad + kPanelBorder;
+            } else if (rows == 0 && ALCommandBarExtraList && ALCommandBarExtraList(self) > 0) {
+                // Another tweak's list (open tabs) under an empty input.
+                want = ALCommandBarListTop + ALCommandBarExtraList(self) + kBottomPad + kPanelBorder;
             } else if (rows > 12) {
                 want = was - (NSHeight(row.frame) - kExtraInput); // a list longer than we expect: Dia's height less its bottom row
             }
@@ -208,7 +211,10 @@ static void BarLayout(NSView *self, SEL _cmd) {
         if (divider.superview != content) [content addSubview:divider];
         divider.layer.backgroundColor = [NSColor.labelColor colorWithAlphaComponent:0.12].CGColor;
         divider.frame = NSMakeRect(kDividerInset, kInputArea - 0.5, MAX(0, NSWidth(content.bounds) - 2 * kDividerInset), 0.5);
-        divider.hidden = NSHeight(listFrame) < 8;
+        BOOL extra = NO;
+        for (NSView *up = self.superview; up && !extra; up = up.superview)
+            if ([up isKindOfClass:ALClass(kPanelClass)]) { extra = ALCommandBarExtraList && ALCommandBarExtraList(up) > 0; break; }
+        divider.hidden = NSHeight(listFrame) < 8 && !extra;
     } @catch (NSException *exception) {
         ALLog(@"plainCommandBar: %@", exception.reason);
     }
