@@ -65,6 +65,8 @@ typedef NS_ENUM(NSInteger, ALNavKind) { ALNavBack, ALNavForward, ALNavReload };
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
+// The button itself takes the click, never the icon inside it.
+- (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (void)layout { [super layout]; self.icon.frame = self.bounds; }
 
 - (void)updateLayer {
