@@ -2,6 +2,8 @@
 //  - Favourite tiles are 47 points high with 8 point gaps (Dia: 41 and 6).
 //  - The rounded highlight behind a tab row is 35 points high inside the
 //    41 point row (Dia: 38).
+//  - The selected tab is a flat lighter patch: the gradient Dia lays over it
+//    to brighten its edges is faded out.
 //  - Tab titles are 14 point text starting 3 points further right (Dia: 13),
 //    and the "New" row reads "New Tab".
 //  - The window buttons and the sidebar toggle sit where Arc had them: 2.5
@@ -30,6 +32,7 @@
 // only to measure how wide it is in the bigger font. No network.
 #import "ArcLook.h"
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kDiaTile = 41, kDiaGap = 6, kArcTile = 47, kArcGap = 8, kDockSide = 6;
 static const CGFloat kDiaHighlight = 38, kArcHighlight = 35;
@@ -116,6 +119,17 @@ static void RowLayout(NSView *self, SEL _cmd) {
             frame.size.height = kArcHighlight;
             shape.frame = frame;
         }
+        // Arc's selected tab is a flat lighter patch. Dia lays a gradient
+        // over its patch that brightens the edges; that layer is faded out.
+        for (NSView *shape in self.subviews)
+            for (NSView *part in shape.subviews)
+                for (CALayer *layer in part.layer.sublayers)
+                    if ([layer isKindOfClass:CAGradientLayer.class] && layer.opacity != 0) {
+                        [CATransaction begin];
+                        [CATransaction setDisableActions:YES];
+                        layer.opacity = 0;
+                        [CATransaction commit];
+                    }
     } @catch (NSException *exception) {
         ALLog(@"sidebarMetrics: %@", exception.reason);
     }
