@@ -8,7 +8,8 @@
 //
 // The visible sheet behind the bar and its shadow are shapes with Dia's
 // radius 20; after Dia redraws them their outlines are replaced with the same
-// rectangle at radius 12.
+// rectangle at radius 12, and the large shadow is made darker and wider, as
+// Arc's was.
 //
 // Known limit: the bar cannot be dragged or resized by hand while this is on.
 //
@@ -22,7 +23,7 @@ static const char *kPanelClass = "_TtCC14DynamicPopover28DynamicPopoverViewContr
 static const CGFloat kBarWidth = 765, kPanelMargin = 10, kSideRoom = 40;
 // The bar is placed so that it is centred in the window when its list of
 // suggestions is full (about this tall), and it does not jump as the list grows.
-static const CGFloat kFullHeight = 327, kMinTop = 60, kRadius = 12;
+static const CGFloat kFullHeight = 327, kMinTop = 60, kRadius = 12, kShadowAlpha = 0.30, kShadowRadius = 34;
 
 static IMP gSetFrame, gSetFrameOrigin, gMovedToSuperview, gLayout, gShadowLayout, gShadowUpdate;
 
@@ -127,6 +128,14 @@ static void ReshapeShadow(NSView *view) {
         if (layer.shadowPath) {
             CGPathRef path = RoundedLike(layer.shadowPath, view.bounds);
             if (path) { SetWithoutAnimation(^{ layer.shadowPath = path; }); CGPathRelease(path); }
+            // Arc's shadow is darker and wider than Dia's (black at 12%, radius 24).
+            CGFloat alpha = layer.shadowColor ? CGColorGetAlpha(layer.shadowColor) : 0;
+            if (layer.shadowOpacity > 0.5 && alpha > 0.05 && alpha < kShadowAlpha - 0.01 && layer.shadowRadius >= 16) {
+                SetWithoutAnimation(^{
+                    layer.shadowColor = [NSColor colorWithWhite:0 alpha:kShadowAlpha].CGColor;
+                    layer.shadowRadius = kShadowRadius;
+                });
+            }
         }
     }
 }
