@@ -82,7 +82,7 @@ static void RelayoutPanes(NSWindow *window) {
         self.layer.cornerRadius = 10;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         _label = [NSTextField labelWithString:@""];
-        _label.font = [NSFont systemFontOfSize:13.5];
+        _label.font = [NSFont systemFontOfSize:13];
         _label.lineBreakMode = NSLineBreakByTruncatingTail;
         _label.autoresizingMask = NSViewWidthSizable;
         [self addSubview:_label];
@@ -105,7 +105,7 @@ static void RelayoutPanes(NSWindow *window) {
 - (void)layout {
     [super layout];
     CGFloat h = ceil(self.label.intrinsicContentSize.height);
-    self.label.frame = NSMakeRect(13, floor((NSHeight(self.bounds) - h) / 2), MAX(0, NSWidth(self.bounds) - 26), h);
+    self.label.frame = NSMakeRect(10, floor((NSHeight(self.bounds) - h) / 2), MAX(0, NSWidth(self.bounds) - 20), h); // the text itself starts 3 further in
 }
 
 - (void)updateLayer {
