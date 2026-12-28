@@ -334,6 +334,8 @@ static void Quiet(void) {
         // Windows also say they are key, so a first click is not swallowed as an activation click.
         class_addMethod(NSClassFromString(@"Preferences.PlatformPreferencesWindow"), @selector(isKeyWindow), (IMP)QuietYes, "c@:");
         class_addMethod(NSClassFromString(@"Preferences.PlatformPreferencesWindow"), @selector(isMainWindow), (IMP)QuietYes, "c@:");
+        class_addMethod(NSClassFromString(@"Window.PlatformWindow"), @selector(isKeyWindow), (IMP)QuietYes, "c@:");
+        class_addMethod(NSClassFromString(@"Window.PlatformWindow"), @selector(isMainWindow), (IMP)QuietYes, "c@:");
         Method key = class_getInstanceMethod(NSApplication.class, @selector(keyWindow));
         Method main = class_getInstanceMethod(NSApplication.class, @selector(mainWindow));
         gKeyWindow = method_getImplementation(key);
