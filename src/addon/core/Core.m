@@ -107,7 +107,10 @@ void ALInsetFrameEdges(NSView *view, CGFloat top, CGFloat left, CGFloat bottom, 
         // Still the frame we set last time: Dia has not laid the view out
         // again, so start from the frame Dia gave it.
         base = theirs.rectValue;
-    } else if (ours && last && !NSEqualRects(last.rectValue, NSZeroRect) && NSEqualPoints(base.origin, ours.rectValue.origin)) {
+    } else if (ours && last && (last.rectValue.origin.x != 0 || last.rectValue.origin.y != 0) &&
+               NSEqualPoints(base.origin, ours.rectValue.origin)) {
+        // (Only when our insets moved the corner: with no top or left inset a
+        // fresh frame from Dia has the same corner as ours and is not derived.)
         // Same corner as ours but another size: the frame was derived from
         // our inset one (a resize), so undo our insets before applying them again.
         NSRect was = last.rectValue; // x = left, y = top, width = right, height = bottom
@@ -156,6 +159,11 @@ void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh)
 }
 
 CGFloat (*ALCommandBarExtraList)(NSView *panel);
+
+BOOL ALSidebarBottomBarFits(NSView *container, NSView *header) {
+    return container && header && !header.hidden && NSWidth(container.bounds) >= 150 &&
+           NSHeight(container.bounds) > 6 * ALSidebarBottomBarHeight;
+}
 
 static NSMutableSet<NSString *> *gInstalled;
 

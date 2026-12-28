@@ -87,6 +87,11 @@ void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh)
 // room when that tweak is installed.
 static const CGFloat ALSidebarBottomBarHeight = 44;
 
+// Whether a sidebar of this size shows the bottom bar (wide and tall enough,
+// header showing). Both tweaks ask this, so the room is kept exactly when the
+// bar is shown.
+BOOL ALSidebarBottomBarFits(NSView *container, NSView *header);
+
 // The Arc-style command bar (plainCommandBar) asks this, if set, how tall a
 // list another tweak shows under the input is, in points, for the bar inside
 // `panel`; 0 for none. commandBarOpenTabs sets it. The list starts
