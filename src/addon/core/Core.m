@@ -95,7 +95,9 @@ BOOL ALSendMenuItem(NSString *menuTitle, NSString *itemTitle) {
 
 static char kInsetOurs, kInsetTheirs, kInsetLast;
 
-void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right) {
+void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right) { ALInsetFrameEdges(view, top, left, 0, right); }
+
+void ALInsetFrameEdges(NSView *view, CGFloat top, CGFloat left, CGFloat bottom, CGFloat right) {
     if (!view) return;
     NSValue *ours = objc_getAssociatedObject(view, &kInsetOurs);
     NSValue *theirs = objc_getAssociatedObject(view, &kInsetTheirs);
@@ -108,20 +110,20 @@ void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right) {
     } else if (ours && last && !NSEqualRects(last.rectValue, NSZeroRect) && NSEqualPoints(base.origin, ours.rectValue.origin)) {
         // Same corner as ours but another size: the frame was derived from
         // our inset one (a resize), so undo our insets before applying them again.
-        NSRect was = last.rectValue; // x = left, y = top, width = right
+        NSRect was = last.rectValue; // x = left, y = top, width = right, height = bottom
         base.origin.x -= was.origin.x;
         base.origin.y -= was.origin.y;
         base.size.width += was.origin.x + was.size.width;
-        base.size.height += was.origin.y;
+        base.size.height += was.origin.y + was.size.height;
     }
     NSRect want = base;
     want.origin.x += left;
     want.origin.y += top;
     want.size.width = MAX(0, want.size.width - left - right);
-    want.size.height = MAX(0, want.size.height - top);
+    want.size.height = MAX(0, want.size.height - top - bottom);
     objc_setAssociatedObject(view, &kInsetTheirs, [NSValue valueWithRect:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(view, &kInsetOurs, [NSValue valueWithRect:want], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, &kInsetLast, [NSValue valueWithRect:NSMakeRect(left, top, right, 0)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kInsetLast, [NSValue valueWithRect:NSMakeRect(left, top, right, bottom)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!NSEqualRects(view.frame, want)) view.frame = want;
 }
 

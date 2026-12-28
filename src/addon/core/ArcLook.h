@@ -66,6 +66,9 @@ void ALShiftTop(NSView *view, CGFloat delta);
 // The same, with the left and right edges moved inwards as well.
 void ALInsetFrame(NSView *view, CGFloat top, CGFloat left, CGFloat right);
 
+// The same, with the bottom edge moved up as well.
+void ALInsetFrameEdges(NSView *view, CGFloat top, CGFloat left, CGFloat bottom, CGFloat right);
+
 // Moves a view by (dx, dy) in its parent's coordinates without resizing it.
 // Safe to call after every layout pass, like ALShiftTop. Use one or the
 // other on a view, not both.
@@ -78,5 +81,10 @@ NSRect ALDiaFrame(NSView *view);
 
 // The same as ALMoveFrame, also changing the size by (dw, dh).
 void ALAdjustFrame(NSView *view, CGFloat dx, CGFloat dy, CGFloat dw, CGFloat dh);
+
+// Height the sidebarBottomBar tweak keeps free at the bottom of the sidebar.
+// sidebarAddress, which also sizes the sidebar's tab area, leaves the same
+// room when that tweak is installed.
+static const CGFloat ALSidebarBottomBarHeight = 44;
 
 NS_ASSUME_NONNULL_END
