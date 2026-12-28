@@ -7,6 +7,8 @@ What changed, newest first. Measurements behind each change are in `docs/ARC-LIS
 - New `sidebarSections`: an icon beside the first section label, a hairline in place of the label between pinned tabs and today's tabs.
 - New `sidebarBottomBar`: History, profile switcher and a New menu along the bottom of the sidebar.
 - New `commandBarOpenTabs`: "Switch to Tab" on suggestions that match an open tab; an empty command bar lists open tabs, with arrow keys, Return and click.
+- New `sidebarFolders`: Dia's tab groups look like Arc's folders.
+- `newTabCommandBar`: on Dia's New Tab page, New Tab focuses that page's bar instead of adding another empty tab.
 - `sidebarMetrics`: flat selected tab. `commandBarCenter`: darker, wider shadow.
 - `sidebarNavButtons` and the bottom bar's buttons take clicks themselves (a click could land on the icon inside).
 - Core: `ALInsetFrameEdges`, a shared hook for an extra list in the command bar.

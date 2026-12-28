@@ -17,6 +17,7 @@ Status values: `wanted` → `researched` → `written` (code exists, passes the 
 | 8 | Pinned tabs above a hairline, section label with icon | **checked** | `sidebarSections` | Uses Dia's own "Pin as Tab" (right-click a tab, hold Option) |
 | 9 | Sidebar bottom bar | **checked** | `sidebarBottomBar` | History, profile switcher, New menu; each triggers Dia's own menu command |
 | 10 | Switch to Tab; open tabs in an empty command bar | **checked** | `commandBarOpenTabs` | Tabs come from the sidebar's rows; matched by title |
+| 11 | Folders | **checked** | `sidebarFolders` | Dia's groups with a folder icon, bold name and no card |
 | 7 | No AI clutter | **partly checked** | `sidebarAddress`, `plainCommandBar` | The toolbar's Chat, Personalization, Skills and Autopilot buttons go away with the toolbar; the command bar loses its AI row. Still there: Dia's New Tab page (chat, note, schedule, autopilot tiles) when a tab is opened some other way, and the Chat menu items |
 
 ## Not checked yet
@@ -76,7 +77,7 @@ Looks:
 Behaviour:
 
 6. **Dia's New Tab page** still appears when a tab is opened some other way, and when ⌘T is pressed while already on that page.
-7. **Folders.** Dia has groups ("New Group with Tab"); they have not been restyled as Arc's folders.
+7. **Folders.** Dia's groups now look like Arc's folders (`sidebarFolders`), but they live among today's tabs; Arc's folders lived in the pinned area.
 8. **Switch to Tab matches by title**, not address; Arc matched the address.
 9. **Little Arc.** Not started.
 
