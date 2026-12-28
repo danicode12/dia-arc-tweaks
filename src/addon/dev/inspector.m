@@ -408,6 +408,21 @@ static void Poll(void) {
             else if ([verb isEqualToString:@"constraints"]) Constraints(arg);
             else if ([verb isEqualToString:@"layers"]) Layers(arg);
             else if ([verb isEqualToString:@"quiet"]) Quiet();
+            else if ([verb isEqualToString:@"ax"]) { // "ax <class>": the accessibility children of the first view of that class
+                NSWindow *w = MainBrowserWindow();
+                NSView *v = FindView(w.contentView.superview ?: w.contentView, NSClassFromString(arg));
+                NSMutableString *out = [NSMutableString string];
+                for (id child in [v accessibilityChildren]) {
+                    [out appendFormat:@"%@ role=%@ title=%@ label=%@ press=%d selected=%@ value=%@\n", NSStringFromClass([child class]),
+                     [child respondsToSelector:@selector(accessibilityRole)] ? [child accessibilityRole] : @"-",
+                     [child respondsToSelector:@selector(accessibilityTitle)] ? [child accessibilityTitle] : @"-",
+                     [child respondsToSelector:@selector(accessibilityLabel)] ? [child accessibilityLabel] : @"-",
+                     [child respondsToSelector:@selector(accessibilityPerformPress)],
+                     [child respondsToSelector:@selector(isAccessibilitySelected)] ? @([child isAccessibilitySelected]) : @"-",
+                     [child respondsToSelector:@selector(accessibilityValue)] ? [child accessibilityValue] : @"-"];
+                }
+                Note(out.length ? out : @"none\n");
+            }
             else if ([verb isEqualToString:@"hit"]) { // "hit x y": which view a click at that window point would reach
                 NSArray *xy = [arg componentsSeparatedByString:@" "];
                 NSWindow *w = MainBrowserWindow();
