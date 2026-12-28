@@ -100,4 +100,11 @@ scripts/dev.sh cmd dump      # writes the view tree to build/dev/io/tree.txt
 scripts/dev.sh stop
 ```
 
+### How changes are recorded
+
+- One commit per tweak or concern (core, a tweak, dev tools, docs, a review), with the measurement or reason in the message.
+- `CHANGELOG.md` says what changed in each round; `docs/ARC-LIST.md` holds the Arc measurements and what is still different; every independent review is kept in `research/` with its outcomes.
+- `tests/run.sh` passes before anything is pushed.
+
+
 The dev copy has its own home folder and never touches your real Dia or its data.
