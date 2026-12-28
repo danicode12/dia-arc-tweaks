@@ -10,7 +10,8 @@
 // How: after Dia lays out the sidebar, a bar of our own is placed along its
 // bottom edge and the tab area above is made shorter by the bar's height
 // (sidebarAddress does that itself when it is on, since it sizes the same
-// view). In a sidebar too narrow for three buttons the bar is not shown.
+// view). In a sidebar narrower than 150 points or shorter than 264 the bar is
+// not shown and no room is taken.
 //
 // Adds: one bar view with three buttons to the sidebar.
 // Touches: the height of the sidebar's tab area; the main menu (to trigger
@@ -20,7 +21,7 @@
 
 static const char *kContainerClass = "_TtC10TabSidebarP33_1737451677CA9CA733FCF78BBDD9DE8A24SidebarContainerRootView";
 // Arc: icons centred 25 points above the window's bottom edge, the outer two 23 to 25 points in from the sidebar's edges.
-static const CGFloat kCentreAboveBottom = 25, kEdgeInset = 9, kButton = 28, kMinWidth = 150;
+static const CGFloat kCentreAboveBottom = 25, kEdgeInset = 9, kButton = 28;
 
 static IMP gContainerLayout;
 static char kBarKey;
@@ -141,6 +142,9 @@ typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALB
 }
 
 - (BOOL)isFlipped { return YES; }
+// Only the buttons take clicks; the rest of the bar lets them through (to
+// Dia's resize edge, for one).
+- (NSView *)hitTest:(NSPoint)point { NSView *hit = [super hitTest:point]; return hit == self ? nil : hit; }
 
 - (void)layout {
     [super layout];
@@ -154,31 +158,34 @@ typedef NS_ENUM(NSInteger, ALBottomKind) { ALBottomArchive, ALBottomProfile, ALB
 @end
 
 static void Arrange(NSView *container) {
-    if (!container.isFlipped) return; // not the layout this was written for
+    ALBottomBar *bar = objc_getAssociatedObject(container, &kBarKey);
     Class headerClass = ALClass("TabSidebar.SidebarHeaderView"), edgeClass = ALClass("TabSidebar.SidebarResizeRegionView");
-    if (!headerClass || !edgeClass) return;
     NSView *header = nil, *content = nil;
+    BOOL known = container.isFlipped && headerClass && edgeClass; // the layout this was written for
     for (NSView *sub in container.subviews) {
-        if ([sub isKindOfClass:edgeClass] || [NSStringFromClass(sub.class) hasPrefix:@"AL"]) continue;
+        if (!known) break;
+        if (sub == bar || [sub isKindOfClass:edgeClass] || [sub isKindOfClass:NSClassFromString(@"ALAddressBox")]) continue;
         if ([sub isKindOfClass:headerClass]) { if (!header) header = sub; continue; }
-        if (content) return; // two candidates for the tab area: not a layout we know
+        if (content) known = NO; // two candidates for the tab area
         content = sub;
     }
-    if (!header || !content) return;
-
-    ALBottomBar *bar = objc_getAssociatedObject(container, &kBarKey);
+    if (!known || !header || !content) {
+        bar.hidden = YES; // a layout we do not know: no bar
+        return;
+    }
     if (!bar) {
         bar = [[ALBottomBar alloc] initWithFrame:NSZeroRect];
         objc_setAssociatedObject(container, &kBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (bar.superview != container) [container addSubview:bar];
     CGFloat width = NSWidth(container.bounds), height = NSHeight(container.bounds);
-    BOOL show = width >= kMinWidth && height > 6 * ALSidebarBottomBarHeight && !header.hidden;
+    BOOL show = ALSidebarBottomBarFits(container, header);
     bar.hidden = !show;
     NSRect frame = NSMakeRect(0, height - ALSidebarBottomBarHeight, width, ALSidebarBottomBarHeight);
     if (show && !NSEqualRects(bar.frame, frame)) bar.frame = frame;
-    // The tab area ends where the bar begins. sidebarAddress sizes the same view and leaves the room itself.
-    if (!ALTweakInstalled("sidebarAddress")) ALInsetFrameEdges(content, 0, 0, ALSidebarBottomBarHeight, 0);
+    // The tab area ends where the bar begins, while the bar shows. sidebarAddress
+    // sizes the same view and leaves the room itself.
+    if (!ALTweakInstalled("sidebarAddress")) ALInsetFrameEdges(content, 0, 0, show ? ALSidebarBottomBarHeight : 0, 0);
 }
 
 static void ContainerLayout(NSView *self, SEL _cmd) {
